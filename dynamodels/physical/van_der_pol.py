@@ -76,6 +76,8 @@ class VdP(Model):
             dmu_dt -= mu * kappa * eta ** 2
         elif law == 'tan':  # arc tan model
             dmu_dt -= mu * (kappa * eta ** 2) / (1. + kappa / beta * eta ** 2)
+        else:
+            raise ValueError(f"VdP: unknown law {law!r}; use 'cubic' or 'tan'")
 
         return (mu, dmu_dt) + (0,) * (len(psi) - 2)
 

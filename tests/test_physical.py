@@ -625,3 +625,8 @@ def test_ivp_forecast_does_not_depend_on_the_estimated_parameters():
         single = Annular(case='mixed', psi0=psi0[:4, j], nu=alphas[j]['nu'], c2beta=alphas[j]['c2beta'])
         one, _ = single.time_integrate(500)
         np.testing.assert_allclose(psi[:, :4, j], one[:, :, 0], rtol=0, atol=1e-8 * np.abs(one).max())
+
+
+def test_vdp_unknown_law_raises():
+    with pytest.raises(ValueError, match='unknown law'):
+        VdP(law='Cubic').time_integrate(2)
