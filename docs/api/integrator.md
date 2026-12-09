@@ -1,9 +1,11 @@
 # `Integrator`
 
-Three time-integration strategies, selected at construction and shared by
+Four time-integration strategies, selected at construction and shared by
 every model: `IVPIntegrator` for continuous systems (SciPy's `solve_ivp`,
 with a lazily started pool of `min(m, cpu_count)` worker processes for
-`m > 1` ensembles),
+`m > 1` ensembles), `RK4Integrator` for continuous systems with fixed steps
+of `dt`, every member in one vectorized loop (e.g.
+`Annular(integrator_class=RK4Integrator)`),
 `DiscreteIntegrator` for fixed-step maps such as the ETDRK4 scheme, and
 `ConstantIntegrator` for a frozen state.
 
@@ -26,9 +28,16 @@ x = 1e200 needs solver steps of about 1e-201, i.e. about 1e200 steps per
 output step. `IVPIntegrator.max_steps` (default 10000 solver steps per output
 step) stops such a member in less than a second.
 
+Both integrators of continuous systems integrate only the `Nphi` physical rows
+of the state and carry the rows of the estimated parameters unchanged. In
+`solve_ivp` the constant rows would enter the error norm of the adaptive step,
+so that the forecast would depend on the number of estimated parameters.
+
 ::: dynamodels.integrator.Integrator
 
 ::: dynamodels.integrator.IVPIntegrator
+
+::: dynamodels.integrator.RK4Integrator
 
 ::: dynamodels.integrator.DiscreteIntegrator
 

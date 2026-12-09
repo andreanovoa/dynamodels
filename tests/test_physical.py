@@ -588,3 +588,34 @@ def test_ivp_forecast_does_not_depend_on_the_estimated_parameters():
         single = Annular(case='mixed', psi0=psi0[:4, j], nu=alphas[j]['nu'], c2beta=alphas[j]['c2beta'])
         one, _ = single.time_integrate(500)
         np.testing.assert_allclose(psi[:, :4, j], one[:, :, 0], rtol=0, atol=1e-8 * np.abs(one).max())
+
+
+def test_annular_rk4_integrator():
+    from scipy.integrate import solve_ivp
+    from dynamodels.integrator import RK4Integrator
+
+    model = _annular_ensemble()
+    model.integrator.close()
+    model.integrator = RK4Integrator(model)
+    psi0, t0, alphas, Nt = model.current_state.copy(), model.current_time, model.get_alpha(), 2048
+    psi, t = model.time_integrate(Nt)
+    assert psi.shape == (Nt, 6, 4)
+    np.testing.assert_allclose(t, t0 + np.arange(1, Nt + 1) / 51200, rtol=0, atol=1e-12)
+    np.testing.assert_array_equal(psi[:, 4:], np.broadcast_to(psi0[4:], psi[:, 4:].shape))   # parameters constant
+    tt = t0 + np.arange(Nt + 1) / 51200
+    for j in range(4):      # each member with its own parameters, at fourth order with dt = 1/51200 s
+        ref = solve_ivp(lambda s, y: Annular.time_derivative(s, y, **alphas[j]), tt[[0, -1]], psi0[:4, j],
+                        t_eval=tt, method='DOP853', rtol=1e-12, atol=1e-10).y.T[1:]
+        assert np.abs(psi[:, [0, 2], j] - ref[:, [0, 2]]).max() < 1e-3 * np.abs(ref[:, [0, 2]]).max()
+
+
+def test_rk4_integrator_averaged_keeps_the_deviations():
+    from dynamodels.integrator import RK4Integrator
+
+    model = _annular_ensemble()
+    model.integrator.close()
+    model.integrator = RK4Integrator(model)
+    psi0 = model.current_state.copy()
+    psi, _ = model.time_integrate(100, averaged=True)
+    dev = psi - psi.mean(axis=-1, keepdims=True)
+    np.testing.assert_allclose(dev[-1], psi0 - psi0.mean(axis=-1, keepdims=True), atol=1e-9)
