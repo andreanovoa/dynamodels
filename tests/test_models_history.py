@@ -348,3 +348,19 @@ def test_explicit_est_alpha_picks_from_a_std_alpha_dict():
     assert list(model.est_alpha) == ['rho']
     with pytest.raises(ValueError, match="names \\['beta'\\]"):
         Lorenz63().init_ensemble(m=3, est_alpha=['beta'], std_alpha={'rho': [27, 29]})
+
+
+def test_copy_and_pickle_keep_only_the_filled_history():
+    import pickle
+
+    model = Lorenz63()
+    model.init_ensemble(m=4, std_phi=0.1)
+    model.update_history(*model.time_integrate(5))
+    for clone in (pickle.loads(pickle.dumps(model)), model.copy()):
+        assert clone.history.capacity == clone.history.current_ti == model.history.current_ti
+        np.testing.assert_array_equal(clone.hist, model.hist)
+        np.testing.assert_array_equal(clone.hist_t, model.hist_t)
+        clone.update_history(*clone.time_integrate(3))      # the buffer grows again on demand
+        assert clone.hist.shape[0] == model.hist.shape[0] + 3
+        clone.close()
+    model.close()

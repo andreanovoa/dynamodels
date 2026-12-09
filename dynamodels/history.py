@@ -73,6 +73,14 @@ class HistoryTracker:
         self.current_ti = 0  # Current time index in history
 
 
+    def __getstate__(self):
+        """Pickle and deep-copy only the filled part of the buffer: the empty slots (at least
+        `initial_capacity`, e.g. 164 MB for a KS2D ensemble of 20 members) are allocated again on demand."""
+        state = self.__dict__.copy()
+        if '_hist' in state:
+            state['_hist'], state['_hist_t'] = self.hist.copy(), self.hist_t.copy()
+        return state
+
     def _reset_history(self, new_history, t_reset=None):
         """Resets the history arrays to the provided new_history and t_reset.
 
