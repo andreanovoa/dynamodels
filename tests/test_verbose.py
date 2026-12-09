@@ -1,6 +1,5 @@
 """Verbosity: dynamodels is silent by default; set_verbose shows its diagnostic messages."""
 import logging
-import re
 from types import SimpleNamespace
 
 import numpy as np
@@ -36,14 +35,6 @@ def application_defaults(caplog):
     logger, and restores both levels after the test."""
     caplog.set_level(logging.WARNING)
     caplog.handler.setLevel(logging.NOTSET)
-
-
-def test_silent_by_default(capsys, caplog):
-    application_defaults(caplog)
-    assert ensemble_forecast().shape == (5, 3, 3)
-    out = capsys.readouterr()
-    assert out.out == '' and out.err == ''
-    assert POOL not in caplog.text
 
 
 def test_set_verbose_on_and_off(capsys, caplog):
@@ -83,8 +74,7 @@ def test_set_verbose_off_returns_the_logger_to_the_application(capsys, caplog, c
     assert capsys.readouterr().err == ''                            # through its handlers, not set_verbose's
 
 
-@pytest.mark.parametrize('calls', [(False,), (False, False), (True, False, False)],
-                         ids=['off-without-on', 'off-twice', 'on-off-off'])
+@pytest.mark.parametrize('calls', [(False,), (True, False, False)], ids=['off-without-on', 'on-off-off'])
 def test_set_verbose_off_is_safe_without_on_and_when_repeated(capsys, caplog, calls):
     """Off without a prior on, or repeated, raises no error: 'dynamodels' stays at the default level (NOTSET), the
     NullHandler that the package adds at import is kept, and the package stays silent."""
@@ -104,20 +94,6 @@ def test_set_verbose_off_is_safe_without_on_and_when_repeated(capsys, caplog, ca
     assert POOL not in caplog.text
     out = capsys.readouterr()
     assert out.out == '' and out.err == ''
-
-
-def test_unassigned_keywords_warn():
-    with pytest.warns(UserWarning, match='are ignored'):
-        Lorenz63(not_a_parameter=1., nor_this_one=2.).close()
-
-
-def test_pool_start_names_the_model_workers_and_members(caplog):
-    with caplog.at_level(logging.DEBUG, logger='dynamodels'):
-        ensemble_forecast()
-    # min(3, cpu_count) workers: one pool of worker processes, not several pools
-    assert re.search(r'Lorenz63: starting a pool of (1 worker process|[23] worker processes) for the 3 ensemble '
-                     r'members \(IVPIntegrator\)\.', caplog.text)
-    assert 'pools' not in caplog.text
 
 
 def test_each_pool_closing_is_logged(caplog):

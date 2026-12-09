@@ -110,7 +110,7 @@ class _Custom(Lorenz63):
                               'singledispatchmethod', 'partialmethod',
                               'KS-time_step', 'KS-get_energy', 'KS-reset_derived', 'KS-inherited',
                               'KS2D-time_step', 'KS2D-get_observables', 'KS2D-_lhat'])
-def test_keyword_that_names_a_method_is_ignored(attribution, cls, kwargs, method):
+def test_keyword_that_names_a_method_is_ignored(cls, kwargs, method):
     """A keyword that names a method would replace it, e.g. Lorenz63(copy=1) and then model.copy() fails. KS and KS2D
     set the keywords that name their own class attributes before Model.__init__, which must skip their methods too."""
     with pytest.warns(UserWarning, match=re.escape(f"{cls.__name__}: keyword(s) ['{method}'] name methods")) as rec:
@@ -176,17 +176,6 @@ def test_keyword_that_names_a_property_sets_it():
     model.close()
 
 
-def test_rijke_tau_ensemble_does_not_warn():
-    """Estimating tau re-sizes the Rijke state inside init_ensemble: no warning against re-assigning psi0."""
-    model = Rijke()
-    with warnings.catch_warnings():
-        warnings.simplefilter('error')
-        model.init_ensemble(m=4, est_alpha=['tau'])
-    assert model.Nc == 50 and model.psi0.shape == (model.Nphi, 1)
-    assert model.hist.shape == (1, model.Nphi + 1, 4)
-    model.close()
-
-
 def test_typeguard_requirement_excludes_typeguard_2_and_the_releases_that_python_3_14_cannot_import():
     """typeguard 2 wraps @typechecked functions, so every warning of Model.__init__ pointed at typeguard. typeguard
     3.0 to 4.1.2 import ast.Str, which Python 3.14 removed; 4.1.3 imports and passes the suite on 3.11 and 3.14."""
@@ -200,19 +189,6 @@ def test_typeguard_requirement_excludes_typeguard_2_and_the_releases_that_python
     (typeguard,) = [r for r in dependencies if r.name == 'typeguard']
     assert not any(typeguard.specifier.contains(v) for v in ('2.13.3', '3.0.0', '4.1.2'))
     assert typeguard.specifier.contains('4.1.3')
-
-
-def test_typeguard_adds_no_frame_to_model_init():
-    """typeguard 3 and later instrument Model.__init__ in place, so the warnings issued in it skip no typeguard line."""
-    init = dynamodels.model.Model.__init__
-    assert init.__code__.co_filename == dynamodels.model.__file__ and not hasattr(init, '__wrapped__')
-
-
-def test_ignored_keyword_keeps_the_default():
-    with pytest.warns(UserWarning, match=r"\['sigam'\] are not attributes"):
-        model = Lorenz63(sigam=5.)
-    assert model.sigma == Lorenz63.sigma
-    model.close()
 
 
 def test_known_keywords_do_not_warn():

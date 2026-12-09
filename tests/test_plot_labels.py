@@ -57,16 +57,13 @@ def test_mean_std_text_rounds_to_the_spread():
 
 def test_state_distribution_caps_the_state_panels():
     """A long state shows its first eight variables, and says so; the parameters keep their panels."""
-    import matplotlib
-    matplotlib.use('Agg')
     import matplotlib.pyplot as plt
 
     from dynamodels.model import plot_state_distribution
-    import matplotlib.pyplot as plt
-
     from dynamodels.physical import Rijke
 
     model = Rijke()
+    model.t_transient = 0.
     model.init_ensemble(m=6, std_phi=0.2, std_alpha=dict(beta=(3., 4.)))
     plot_state_distribution(model)
     fig = plt.gcf()
