@@ -87,3 +87,15 @@ def test_rijke_spatiotemporal_time_axis_spans_the_plotted_samples():
     t0, t1 = fig.axes[0].images[0].get_extent()[:2]
     assert np.isclose(t1 - t0, model.t_CR - model.dt) and np.isclose(t1, model.current_time)
     plt.close(fig)
+
+
+def test_history_plots_accept_a_history_shorter_than_the_zoom():
+    import matplotlib.pyplot as plt
+
+    from dynamodels.physical import Lorenz63
+
+    model = Lorenz63()
+    model.update_history(*model.time_integrate(5))      # 6 samples, fewer than t_CR / dt
+    model.visualize_state_hist()
+    model.visualize_observable_hist()
+    plt.close('all')

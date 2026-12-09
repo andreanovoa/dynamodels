@@ -1274,6 +1274,7 @@ class Model:
 
         if t_zoom is None:
             t_zoom = int(self.t_CR / self.dt)
+        t_zoom = max(1, min(t_zoom, len(t) - 1))     # a history shorter than the zoom window is shown whole
         nrows = min(self.Nphi, max_modes)
 
         fig = plt.figure(figsize=(8, nrows+1), layout="constrained")
@@ -1330,6 +1331,7 @@ class Model:
 
         if t_zoom is None:
             t_zoom = int(self.t_CR / self.dt)
+        t_zoom = max(1, min(t_zoom, len(t) - 1))     # a history shorter than the zoom window is shown whole
 
         fig = plt.figure(figsize=(8, self.Nq+1), layout="constrained")
         axs = fig.subplots(self.Nq, 2, sharey='row', sharex='col')
