@@ -578,25 +578,19 @@ def _annular_ensemble(integrator_class=None, est_alpha=('nu', 'c2beta')):
     return model
 
 
-def test_ivp_forecast_does_not_depend_on_the_estimated_parameters():
-    # only the physical rows are integrated: the constant rows of est_alpha would enter the error norm of RK45
-    aug = _annular_ensemble(est_alpha=('nu', 'c2beta'))
-    psi0, alphas = aug.current_state.copy(), aug.get_alpha()
-    psi, _ = aug.time_integrate(500)
-    aug.close()
-    for j in (0, 3):    # each member as a single model with its parameters and no estimated parameters
-        single = Annular(case='mixed', psi0=psi0[:4, j], nu=alphas[j]['nu'], c2beta=alphas[j]['c2beta'])
-        one, _ = single.time_integrate(500)
-        np.testing.assert_allclose(psi[:, :4, j], one[:, :, 0], rtol=0, atol=1e-8 * np.abs(one).max())
+def test_annular_dt_is_the_exact_sampling_interval():
+    model = Annular()
+    assert model.dt == 1 / 51200
+    model.update_history(*model.time_integrate(5120))
+    assert model.current_time == 0.1
 
 
 def test_annular_rk4_integrator():
     from scipy.integrate import solve_ivp
     from dynamodels.integrator import RK4Integrator
 
-    model = _annular_ensemble()
-    model.integrator.close()
-    model.integrator = RK4Integrator(model)
+    model = _annular_ensemble(RK4Integrator)
+    assert isinstance(model.integrator, RK4Integrator)
     psi0, t0, alphas, Nt = model.current_state.copy(), model.current_time, model.get_alpha(), 2048
     psi, t = model.time_integrate(Nt)
     assert psi.shape == (Nt, 6, 4)
@@ -607,15 +601,27 @@ def test_annular_rk4_integrator():
         ref = solve_ivp(lambda s, y: Annular.time_derivative(s, y, **alphas[j]), tt[[0, -1]], psi0[:4, j],
                         t_eval=tt, method='DOP853', rtol=1e-12, atol=1e-10).y.T[1:]
         assert np.abs(psi[:, [0, 2], j] - ref[:, [0, 2]]).max() < 1e-3 * np.abs(ref[:, [0, 2]]).max()
+    model.reset_model(kappa=1.5e-4)
+    assert isinstance(model.integrator, RK4Integrator)
 
 
 def test_rk4_integrator_averaged_keeps_the_deviations():
     from dynamodels.integrator import RK4Integrator
 
-    model = _annular_ensemble()
-    model.integrator.close()
-    model.integrator = RK4Integrator(model)
+    model = _annular_ensemble(RK4Integrator)
     psi0 = model.current_state.copy()
     psi, _ = model.time_integrate(100, averaged=True)
     dev = psi - psi.mean(axis=-1, keepdims=True)
     np.testing.assert_allclose(dev[-1], psi0 - psi0.mean(axis=-1, keepdims=True), atol=1e-9)
+
+
+def test_ivp_forecast_does_not_depend_on_the_estimated_parameters():
+    # only the physical rows are integrated: the constant rows of est_alpha would enter the error norm of RK45
+    aug = _annular_ensemble(est_alpha=('nu', 'c2beta'))
+    psi0, alphas = aug.current_state.copy(), aug.get_alpha()
+    psi, _ = aug.time_integrate(500)
+    aug.close()
+    for j in (0, 3):    # each member as a single model with its parameters and no estimated parameters
+        single = Annular(case='mixed', psi0=psi0[:4, j], nu=alphas[j]['nu'], c2beta=alphas[j]['c2beta'])
+        one, _ = single.time_integrate(500)
+        np.testing.assert_allclose(psi[:, :4, j], one[:, :, 0], rtol=0, atol=1e-8 * np.abs(one).max())

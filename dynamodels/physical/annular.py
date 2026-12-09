@@ -74,6 +74,13 @@ class Annular(Model):
     decays to the origin rather than self-oscillating; use a `case` or set
     `nu`/`c2beta` explicitly for a self-sustained oscillation.
 
+    The time step is the sampling interval of the microphones of Indlekofer
+    et al. (2022), ``dt = 1/51200`` s, kept exact. The model is integrated by
+    `IVPIntegrator` (RK45, adaptive) unless ``integrator_class`` says
+    otherwise: ``Annular(integrator_class=RK4Integrator)`` integrates every
+    member with fixed steps of `dt` in one vectorized loop, as in Nóvoa et al.
+    (2024), with an error that does not depend on the member or the forecast.
+
     References
     ----------
     Nóvoa, Noiray, Dawson & Magri (2024). A real-time digital twin of azimuthal
@@ -130,7 +137,8 @@ class Annular(Model):
 
             psi0 = np.array(psi0)  # initialise \eta_a, \dot{\eta_a}, \eta_b, \dot{\eta_b}
 
-        super().__init__(psi0=psi0, dt=dt, integrator_class=IVPIntegrator, **model_dict)
+        integrator_class = model_dict.pop('integrator_class', IVPIntegrator)
+        super().__init__(psi0=psi0, dt=dt, integrator_class=integrator_class, **model_dict)
 
         self.alpha_labels = dict(omega='$\\omega$', nu='$\\nu$', c2beta='$c_2\\beta $', kappa='$\\kappa$',
                                  epsilon='$\\epsilon$', theta_b='$\\Theta_\\beta$', theta_e='$\\Theta_\\epsilon$')
