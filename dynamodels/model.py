@@ -800,7 +800,7 @@ class Model:
 
             if Na:  # the history carries the estimated parameters, as after init_ensemble
                 self.update_history(psi=psi0[np.newaxis], t=np.array([0.]), reset=True)
-            for key in ('method', 'max_steps', 'n_workers'):  # settings of an IVPIntegrator, chosen after construction
+            for key in ('method', 'max_steps', 'n_workers', 'substeps', 'vectorized'):  # integrator settings chosen after construction
                 if key in vars(old):
                     setattr(self.integrator, key, vars(old)[key])
             self.reset_derived(dt, **kwargs)

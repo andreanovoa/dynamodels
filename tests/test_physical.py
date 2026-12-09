@@ -657,3 +657,42 @@ def test_annular_mode_observables_have_the_shape_of_the_pressures():
     assert model.get_observables(measure_modes=True).shape == (2, 1)
     assert model.get_observables(Nt=3, measure_modes=True).shape == (3, 2, 1)
     assert model.get_observables().shape == (4, 1)
+
+
+def test_rk4_checks_vectorization_substeps_and_divergence():
+    from types import SimpleNamespace
+
+    from dynamodels.integrator import RK4Integrator
+    model = Lorenz63()
+    model.init_ensemble(m=4, std_phi=0.1, std_alpha={'rho': [26., 30.]})
+    state = np.array(model.current_state)
+    model.integrator = RK4Integrator(model)
+    psi = model.time_integrate(20)[0]
+    for kwargs, rtol in (({'vectorized': False}, 1e-12), ({'substeps': 2}, None)):
+        model.update_history(psi=state[np.newaxis], t=np.array([0.]), reset=True)
+        model.integrator = RK4Integrator(model, **kwargs)
+        other = model.time_integrate(20)[0]
+        if rtol:        # member by member: the same forecast
+            np.testing.assert_allclose(other, psi, rtol=rtol)
+        else:           # two half steps differ from one step by the error of the scheme
+            assert 0. < np.abs(other - psi).max() < 1e-2
+    with pytest.raises(ValueError, match='substeps'):
+        RK4Integrator(model, substeps=0)
+    model.update_history(psi=np.full((1,) + state.shape, 1e3), t=np.array([0.]), reset=True)
+    model.integrator = RK4Integrator(model)
+    with np.errstate(over='ignore', invalid='ignore'), \
+            pytest.raises(RuntimeError, match=r'member\(s\) \[0, 1, 2, 3\] is not finite'):
+        model.integrator.advance_ensemble(Nt=20)   # dt = 0.02 at 1e3: the state blows up
+    model.update_history(psi=np.full((1,) + state.shape, np.nan), t=np.array([0.]), reset=True)
+    with pytest.raises(ValueError, match='not finite'):
+        model.integrator.advance_ensemble(Nt=1)
+    model.close()
+
+    def scalar_only(t, psi, a):
+        return [-a * float(psi[0])]                    # float() fails on the array of the members
+    toy = SimpleNamespace(time_derivative=scalar_only, current_state=np.ones((1, 3)), current_time=0., dt=0.1,
+                          precision_t=3, Nphi=1, alpha0=dict(a=1.), governing_eqns_params={})
+    with pytest.raises(TypeError, match='vectorized=False'):
+        RK4Integrator(toy).advance_ensemble(Nt=2)
+    psi, t = RK4Integrator(toy, vectorized=False).advance_ensemble(Nt=2)
+    np.testing.assert_allclose(psi[-1, 0], np.exp(-0.2), rtol=1e-5)

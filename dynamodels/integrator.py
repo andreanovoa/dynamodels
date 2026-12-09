@@ -81,6 +81,17 @@ class Integrator:
         """ Close resources held by the integrator (e.g., multiprocessing pools). """
         pass
 
+    def _check_finite(self, psi0):
+        """Raise a ValueError that names the members whose initial state `psi0` (N, m) holds a NaN or an inf.
+
+        `solve_ivp` rejects such a state too, but inside the solve of one member (possibly in a worker of the pool),
+        which does not know the index of the member; `RK4Integrator` would carry the NaN silently.
+        """
+        if not np.isfinite(psi0).all():
+            bad = np.flatnonzero(~np.isfinite(psi0).all(axis=0))
+            raise ValueError(f'{_model_name(self.model)}: the initial state of member(s) {bad.tolist()} is not '
+                             'finite (NaN or inf); the integrator needs a finite initial state')
+
     def advance(self, averaged=False, **kwargs) -> tuple[np.ndarray, np.ndarray]:
         """Common entry point for all integrators; dispatches to
         `advance_single` or `advance_ensemble` based on `is_ensemble`.
@@ -425,17 +436,6 @@ class IVPIntegrator(Integrator):
             setattr(result, k, deepcopy(v, memo))
         return result
 
-    def _check_finite(self, psi0):
-        """Raise a ValueError that names the members whose initial state `psi0` (N, m) holds a NaN or an inf.
-
-        `solve_ivp` rejects such a state too, but inside the solve of one member (possibly in a worker of the pool),
-        which does not know the index of the member.
-        """
-        if not np.isfinite(psi0).all():
-            bad = np.flatnonzero(~np.isfinite(psi0).all(axis=0))
-            raise ValueError(f'{_model_name(self.model)}: the initial state of member(s) {bad.tolist()} is not '
-                             'finite (NaN or inf); solve_ivp needs a finite initial state')
-
     def advance_single(self, Nt = 100, averaged=False, alpha = None):
         """Solve the IVP for the single (non-ensemble) member.
 
@@ -605,8 +605,65 @@ class RK4Integrator(Integrator):
     tolerances of `solve_ivp` is off by about 300 Pa, a phase error.
 
     Use it through the `integrator_class` of the model, e.g.
-    ``Annular(integrator_class=RK4Integrator)``.
+    ``Annular(integrator_class=RK4Integrator)``, or set it after
+    construction, e.g. ``model.integrator = RK4Integrator(model, substeps=2)``.
+
+    The first forecast checks that ``time_derivative`` gives the same result
+    for the ensemble as one array as member by member, and raises a TypeError
+    if it does not; ``vectorized=False`` evaluates member by member (slower).
+    A forecast that stops being finite raises a RuntimeError that names the
+    members, as `IVPIntegrator` does.
+
+    Parameters
+    ----------
+    model_instance : Model
+        A model that defines ``time_derivative``.
+    substeps : int, default=1
+        Runge-Kutta steps within one output step `model.dt`.
+    vectorized : bool, default=True
+        Whether ``time_derivative`` accepts the ensemble as one array.
     """
+
+    def __init__(self, model_instance, substeps: int = 1, vectorized: bool = True):
+        super().__init__(model_instance)
+        if int(substeps) < 1:
+            raise ValueError(f'substeps={substeps}: at least one step within an output step.')
+        self.substeps = int(substeps)
+        self.vectorized = bool(vectorized)
+        self._checked = False
+
+    def _rhs(self, x0, Nphi):
+        """The function ``f(t, x)`` of the physical rows `x` (Nphi, m), with the parameters of the members of `x0`."""
+        pm = self.model
+        m = x0.shape[-1]
+        get_alpha = getattr(pm, 'get_alpha', None)
+        members = get_alpha(x0) if get_alpha is not None else [dict(pm.alpha0) for _ in range(m)]
+        fixed = pm.governing_eqns_params        # scalars (e.g. Nx, law), the same for every member
+        members = [{key: val for key, val in member.items() if key not in fixed} for member in members]
+        arrays = {**{key: np.array([member[key] for member in members]) for key in members[0]}, **fixed}
+        members = [{**member, **fixed} for member in members]
+
+        def all_members(t, x):
+            return np.stack([np.broadcast_to(row, (m,)) for row in pm.time_derivative(t, x, **arrays)])
+
+        def by_member(t, x):
+            return np.stack([np.asarray(pm.time_derivative(t, x[:, j], **members[j]), dtype=float).ravel()
+                             for j in range(m)], axis=-1)
+
+        if not self.vectorized:
+            return by_member
+        if not self._checked:       # once: the array evaluation must be the member-by-member one
+            t0, x = float(pm.current_time), np.array(x0[:Nphi], dtype=float)
+            try:
+                same = np.allclose(all_members(t0, x), by_member(t0, x), rtol=1e-10, atol=0., equal_nan=True)
+            except Exception as error:      # noqa: BLE001  (any failure means: not written for arrays)
+                raise TypeError(f'{_model_name(pm)}.time_derivative does not accept the ensemble as one array '
+                                f'({error}); build the integrator with vectorized=False.') from error
+            if not same:
+                raise TypeError(f'{_model_name(pm)}.time_derivative gives another result for the ensemble as one '
+                                'array than member by member; build the integrator with vectorized=False.')
+            self._checked = True
+        return all_members
 
     def advance_single(self, Nt=100, **kwargs):
         """Forecast the single member `Nt` steps ahead (see `advance_ensemble`)."""
@@ -635,27 +692,27 @@ class RK4Integrator(Integrator):
             Time stamps spaced by `model.dt`.
         """
         pm = self.model
-        psi0 = pm.current_state
+        psi0 = np.asarray(pm.current_state)
+        self._check_finite(psi0)
         Nphi, dt, t0 = _n_physical(pm, psi0), pm.dt, pm.current_time
         x0 = psi0 if not averaged else np.mean(psi0, axis=1, keepdims=True)
-        alphas = pm.get_alpha(x0)
-        params = {key: np.array([a[key] for a in alphas]) for key in alphas[0]}
-        params.update(pm.governing_eqns_params)
-
-        def f(t, x):
-            dx = pm.time_derivative(t, x, **params)
-            return np.stack([np.broadcast_to(row, x.shape[1:]) for row in dx])
-
+        f = self._rhs(x0, Nphi)
+        h = dt / self.substeps
         x = np.array(x0[:Nphi], dtype=float)
         psi = np.empty((Nt,) + x.shape)
         for n in range(Nt):
-            t = t0 + n * dt
-            k1 = f(t, x)
-            k2 = f(t + dt / 2, x + dt / 2 * k1)
-            k3 = f(t + dt / 2, x + dt / 2 * k2)
-            k4 = f(t + dt, x + dt * k3)
-            x = x + dt / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+            for s in range(self.substeps):
+                t = t0 + n * dt + s * h
+                k1 = f(t, x)
+                k2 = f(t + h / 2, x + h / 2 * k1)
+                k3 = f(t + h / 2, x + h / 2 * k2)
+                k4 = f(t + h, x + h * k3)
+                x = x + h / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
             psi[n] = x
+        if Nt and not np.isfinite(x).all():
+            bad = np.flatnonzero(~np.isfinite(x).all(axis=0)).tolist()
+            raise RuntimeError(f'{_model_name(pm)}: the forecast of member(s) {bad} is not finite (the state '
+                               'diverged); check the parameters of these members or reduce dt.')
         if averaged:
             psi = psi + (psi0[:Nphi] - x0[:Nphi])
         t = np.round(t0 + np.arange(1, Nt + 1) * dt, pm.precision_t)
