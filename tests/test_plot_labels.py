@@ -62,6 +62,8 @@ def test_state_distribution_caps_the_state_panels():
     import matplotlib.pyplot as plt
 
     from dynamodels.model import plot_state_distribution
+    import matplotlib.pyplot as plt
+
     from dynamodels.physical import Rijke
 
     model = Rijke()
@@ -71,3 +73,17 @@ def test_state_distribution_caps_the_state_panels():
     assert sum(ax.axison for ax in fig.axes) == 8 + 1
     assert 'first 8 of' in fig.get_suptitle()
     plt.close('all')
+
+
+def test_rijke_spatiotemporal_time_axis_spans_the_plotted_samples():
+    import matplotlib.pyplot as plt
+
+    from dynamodels.physical import Rijke
+
+    model = Rijke()
+    model.update_history(*model.time_integrate(3 * int(round(model.t_CR / model.dt))))
+    model.visualize_spatiotemporal_hist()
+    fig = plt.gcf()
+    t0, t1 = fig.axes[0].images[0].get_extent()[:2]
+    assert np.isclose(t1 - t0, model.t_CR - model.dt) and np.isclose(t1, model.current_time)
+    plt.close(fig)

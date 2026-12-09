@@ -381,11 +381,11 @@ class Rijke(Model):
         """
 
         if y_hist is None:
-            Nt = int(self.t_CR // self.dt)
+            Nt = int(round(self.t_CR / self.dt))
             y_hist = self.get_observable_hist(loc="all", Nt=Nt)
 
         if t is None:
-            t = self.hist_t
+            t = self.hist_t[-len(y_hist):]      # the times of the plotted samples, not of the whole history
 
         (t,), t_lbl = normalized_time(reference_t, t)
         assert t is not None
