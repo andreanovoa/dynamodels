@@ -99,8 +99,11 @@ class Integrator:
         psi : ndarray
             Forecasted state, excluding the initial condition.
         t : ndarray
-            Corresponding time stamps.
+            Corresponding time stamps. With ``Nt=0``, empty arrays of
+            shapes ``(0, N, m)`` and ``(0,)``.
         """
+        if kwargs.get('Nt') == 0:
+            return np.empty((0,) + self.model.current_state.shape), np.empty(0)
         if not self.is_ensemble:
             return self.advance_single(**kwargs)
         else:

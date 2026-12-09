@@ -314,3 +314,13 @@ def test_max_steps_can_be_changed(monkeypatch):
     monkeypatch.setattr(IVPIntegrator, 'max_steps', 3)                            # the default of every integrator
     with pytest.raises(RuntimeError, match='more than 3 steps'):
         Lorenz63(psi0=np.array([1e3, 1., 1.])).time_integrate(Nt=2)
+
+
+@pytest.mark.parametrize('m', [1, 3])
+def test_zero_steps_return_empty_arrays(m):
+    model = Lorenz63(t_transient=0.)
+    if m > 1:
+        model.init_ensemble(m=m)
+    psi, t = model.time_integrate(0)
+    assert psi.shape == (0, 3, m) and t.shape == (0,)
+    model.close()
