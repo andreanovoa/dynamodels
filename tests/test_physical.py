@@ -648,3 +648,11 @@ def test_continuous_models_take_the_rk4_integrator(cls, kwargs):
         ref = solve_ivp(lambda s, y: np.asarray(model.time_derivative(s, y, **alpha[j], **model.governing_eqns_params)),
                         tt[[0, -1]], psi0[:, j], t_eval=tt, method='DOP853', rtol=1e-12, atol=1e-12).y.T[1:]
         np.testing.assert_allclose(psi[:, :, j], ref, rtol=0, atol=1e-3 * np.abs(ref).max())   # RK4 truncation
+
+
+def test_annular_mode_observables_have_the_shape_of_the_pressures():
+    model = Annular()
+    model.update_history(*model.time_integrate(3))
+    assert model.get_observables(measure_modes=True).shape == (2, 1)
+    assert model.get_observables(Nt=3, measure_modes=True).shape == (3, 2, 1)
+    assert model.get_observables().shape == (4, 1)

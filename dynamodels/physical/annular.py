@@ -170,8 +170,8 @@ class Annular(Model):
         if loc is None:
             loc = self.theta_mic
 
-        if measure_modes:
-            return self.hist[-Nt:, [0, 2], :]
+        if measure_modes:       # as the pressures: (2, m) for one step, (Nt, 2, m) for more
+            return self.hist[-1, [0, 2], :] if Nt == 1 else self.hist[-Nt:, [0, 2], :]
         else:
             eta1, eta2 = self.hist[-Nt:, 0, :], self.hist[-Nt:, 2, :]
             if max(loc) > 2 * np.pi:
