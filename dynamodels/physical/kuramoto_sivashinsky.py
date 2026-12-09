@@ -242,39 +242,10 @@ class KS(Model):
         assert u_hat.shape[0] == self.Nk, f'u_hat.shape[0] == {u_hat.shape[0]} != {self.Nk}'
 
 
-        # Dealias using 2/3 rule
-        cutoff = int(self.Nx * 2/3)
-        dealias = np.ones_like(self.k, dtype=bool)
-        dealias[cutoff:-cutoff] = False
-
-        # Apply filter to input
-        u_hat_filtered = u_hat.copy()
-        u_hat_filtered[~dealias] = 0.0
-
-        # Option A-----
-        # Square in thw physical space and transform back
-        u = KS.fourier_to_physical(u_hat_filtered)
-        u2_hat = KS.physical_to_fourier(u**2)
-
-        N_hat =  - 0.5 * self.first_derivative_x(u2_hat)
-        #-----  Option A
-
-
-        # # Option B-----(numerically equivalenrt. A is faster.)
-        # # Transform to physical space
-        # u = KS.fourier_to_physical(u_hat_filtered)
-
-        # # Compute derivative explicitly
-        # # u_x = np.real(ifft(1j * self.k * u_hat_filtered))
-        # u_x = KS.fourier_to_physical(self.first_derivative_x(u_hat_filtered) )
-        # nonlinear = -u * u_x
-
-        # # Transform back to Fourier space and apply filter
-        # N_hat = KS.physical_to_fourier(nonlinear)
-        # #-----  Option B
-
-        N_hat[~dealias] = 0.0
-
+        # No dealiasing: a 2/3 rule would zero the modes |k| >= Nx/3 and change every trajectory (and the cached
+        # datasets of romda). An earlier filter here sliced an empty range, so it never zeroed a mode.
+        u = KS.fourier_to_physical(u_hat)       # square in physical space, then differentiate in Fourier space
+        N_hat = - 0.5 * self.first_derivative_x(KS.physical_to_fourier(u ** 2))
         return N_hat
 
     @property
