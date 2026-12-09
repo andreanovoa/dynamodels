@@ -364,3 +364,20 @@ def test_copy_and_pickle_keep_only_the_filled_history():
         assert clone.hist.shape[0] == model.hist.shape[0] + 3
         clone.close()
     model.close()
+
+
+def test_mean_vector_to_ensemble_spreads():
+    from dynamodels.utils import mean_vector_to_ensemble as spread
+
+    def draw(std, method='normal', mean=(1., 2.)):
+        return spread(np.random.default_rng(0), np.array(mean), std, 20000, method=method)
+
+    # bounds as a list or a tuple give the same normal spread, a quarter of the range
+    np.testing.assert_array_equal(draw({'a': [1, 3]}), draw({'a': (1, 3)}))
+    assert np.isclose(draw({'a': (1, 3)}).std(), 0.5, rtol=0.03)
+    assert np.isclose(draw({'b': -2.}).std(), 1., rtol=0.03)        # a single value: half its magnitude
+    # a relative std as an int, a float or a list
+    assert np.array_equal(draw(0), np.repeat([[1.], [2.]], 20000, axis=1))
+    np.testing.assert_array_equal(draw([0.1, 0.1], 'uniform'), draw(0.1, 'uniform'))
+    with pytest.raises(TypeError):
+        draw(True)

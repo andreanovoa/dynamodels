@@ -171,15 +171,16 @@ def mean_vector_to_ensemble(rng: np.random.Generator,
             else: # normal
                 # Use mean of bounds as location, and half the range as a heuristic scale (std)
                 loc = np.mean(sa)
-                if isinstance(sa, list) and len(sa) == 2:
+                if isinstance(sa, (list, tuple)) and len(sa) == 2:      # bounds: a list or a tuple alike
                     scale = (sa[1] - sa[0]) / 4.0
                 else:
-                    scale = loc * 0.5
+                    scale = abs(loc) * 0.5
                 ensemble_.append(rng.normal(loc=loc, scale=scale, size=m))
         ensemble_ = np.array(ensemble_) # Shape: (num_params, m)
 
-    # Case 2: std is a single float or a different std for each component (relative standard deviation for state or parameters)
-    elif isinstance(std, float) or isinstance(std, np.ndarray):
+    # Case 2: std is a single number or a different std for each component (relative standard deviation for state or parameters)
+    elif isinstance(std, (int, float, list, np.ndarray)) and not isinstance(std, bool):
+        std = float(std) if np.isscalar(std) else np.asarray(std, dtype=float)
         if method == 'uniform':
             # ensure std is an array with. compatible shape
             if isinstance(std, float):
@@ -205,7 +206,7 @@ def mean_vector_to_ensemble(rng: np.random.Generator,
                 ensemble_ = _normal(mean_vec)
 
     else:
-        raise TypeError(f'Initial std must be a float or a dict, not {type(std)}')
+        raise TypeError(f'Initial std must be a number, an array or a dict, not {type(std)}')
 
 
     # Replace the first member with the unperturbed mean
