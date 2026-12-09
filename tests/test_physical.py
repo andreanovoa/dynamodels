@@ -631,8 +631,8 @@ def test_discrete_averaged_forecast_keeps_the_deviations(make):
     assert not np.allclose(psi, model.time_integrate(Nt=5)[0])     # differs from the member-by-member forecast
 
 
-@pytest.mark.parametrize('cls, kwargs', [(Lorenz63, {}), (Lorenz96, dict(Nx=10)), (VdP, {}), (Kuznetsov, {})],
-                         ids=['Lorenz63', 'Lorenz96', 'VdP', 'Kuznetsov'])
+@pytest.mark.parametrize('cls, kwargs', [(Lorenz63, {}), (Lorenz96, dict(Nx=10)), (VdP, {}), (Kuznetsov, {}),
+                                         (Rijke, {})], ids=['Lorenz63', 'Lorenz96', 'VdP', 'Kuznetsov', 'Rijke'])
 def test_continuous_models_take_the_rk4_integrator(cls, kwargs):
     """integrator_class reaches Model; RK4 at the default dt follows a tight solve_ivp of each member."""
     from scipy.integrate import solve_ivp
@@ -640,6 +640,8 @@ def test_continuous_models_take_the_rk4_integrator(cls, kwargs):
 
     model = cls(integrator_class=RK4Integrator, **kwargs)
     assert isinstance(model.integrator, RK4Integrator)
+    if cls is Rijke:        # one member at a time (a spline of the delayed velocity); 4 substeps: 9% off with 1
+        model.integrator = RK4Integrator(model, substeps=4, vectorized=False)
     model.t_transient = 0.
     model.init_ensemble(m=2, std_phi=0.1)
     psi0, alpha, Nt = model.current_state.copy(), model.get_alpha(), 20
