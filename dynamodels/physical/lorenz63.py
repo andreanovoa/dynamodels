@@ -5,7 +5,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib import colormaps
 
-from ..integrator import IVPIntegrator
 from ..model import Model
 
 # Dominant Lyapunov exponent lambda1(rho), measured with dev/NTSA (Benettin QR,
@@ -60,7 +59,7 @@ class Lorenz63(Model):
         self.observe_dims = model_dict.pop('observe_dims', [0, 1, 2]) # Default to observing all dimensions if not specified
         self.Nq = len(self.observe_dims)
 
-        super().__init__(psi0=psi0, dt=dt, integrator_class=IVPIntegrator, **model_dict)
+        super().__init__(psi0=psi0, dt=dt, **model_dict)
 
         # measured 1/lambda1 at this rho (reset_model derives it again for a new rho)
         self.t_lyap = self.t_lyap_from_table(self.rho, _LAM1_MEASURED, Lorenz63.t_lyap)

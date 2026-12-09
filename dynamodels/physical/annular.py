@@ -2,7 +2,6 @@
 
 import numpy as np
 
-from ..integrator import IVPIntegrator
 from ..model import Model
 
 # Named regimes from the class docstring's (nu, c2beta) examples.
@@ -137,8 +136,7 @@ class Annular(Model):
 
             psi0 = np.array(psi0)  # initialise \eta_a, \dot{\eta_a}, \eta_b, \dot{\eta_b}
 
-        integrator_class = model_dict.pop('integrator_class', IVPIntegrator)
-        super().__init__(psi0=psi0, dt=dt, integrator_class=integrator_class, **model_dict)
+        super().__init__(psi0=psi0, dt=dt, **model_dict)
 
         self.alpha_labels = dict(omega='$\\omega$', nu='$\\nu$', c2beta='$c_2\\beta $', kappa='$\\kappa$',
                                  epsilon='$\\epsilon$', theta_b='$\\Theta_\\beta$', theta_e='$\\Theta_\\epsilon$')

@@ -1,6 +1,5 @@
 import numpy as np
 
-from ..integrator import IVPIntegrator
 from ..model import Model
 
 
@@ -49,7 +48,7 @@ class VdP(Model):
         psi0 = model_dict.pop('psi0', np.array([0.1, 0.1]))
         dt = model_dict.pop('dt', 1e-4)
 
-        super().__init__(psi0=psi0, dt=dt, integrator_class=IVPIntegrator, **model_dict)
+        super().__init__(psi0=psi0, dt=dt, **model_dict)
 
         #  Add fixed input_parameters
         self.alpha_labels = dict(beta='$\\beta$', zeta='$\\zeta$', kappa='$\\kappa$')

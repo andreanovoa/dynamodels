@@ -628,3 +628,23 @@ def test_discrete_averaged_forecast_keeps_the_deviations(make):
     np.testing.assert_allclose(psi - psi.mean(axis=-1, keepdims=True), np.broadcast_to(
         psi0 - psi0.mean(axis=-1, keepdims=True), psi.shape), atol=1e-12)
     assert not np.allclose(psi, model.time_integrate(Nt=5)[0])     # differs from the member-by-member forecast
+
+
+@pytest.mark.parametrize('cls, kwargs', [(Lorenz63, {}), (Lorenz96, dict(Nx=10)), (VdP, {}), (Kuznetsov, {})],
+                         ids=['Lorenz63', 'Lorenz96', 'VdP', 'Kuznetsov'])
+def test_continuous_models_take_the_rk4_integrator(cls, kwargs):
+    """integrator_class reaches Model; RK4 at the default dt follows a tight solve_ivp of each member."""
+    from scipy.integrate import solve_ivp
+    from dynamodels.integrator import RK4Integrator
+
+    model = cls(integrator_class=RK4Integrator, **kwargs)
+    assert isinstance(model.integrator, RK4Integrator)
+    model.t_transient = 0.
+    model.init_ensemble(m=2, std_phi=0.1)
+    psi0, alpha, Nt = model.current_state.copy(), model.get_alpha(), 20
+    psi, t = model.time_integrate(Nt)
+    tt = np.concatenate([[model.current_time], t])
+    for j in range(2):
+        ref = solve_ivp(lambda s, y: np.asarray(model.time_derivative(s, y, **alpha[j], **model.governing_eqns_params)),
+                        tt[[0, -1]], psi0[:, j], t_eval=tt, method='DOP853', rtol=1e-12, atol=1e-12).y.T[1:]
+        np.testing.assert_allclose(psi[:, :, j], ref, rtol=0, atol=1e-3 * np.abs(ref).max())   # RK4 truncation

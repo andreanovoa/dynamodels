@@ -4,7 +4,6 @@
 import matplotlib.pyplot as plt
 import numpy as np
 
-from ..integrator import IVPIntegrator
 from ..model import Model
 from ..utils import normalized_time
 
@@ -70,7 +69,7 @@ class Lorenz96(Model):
         self.observed_idx = model_dict.pop('observed_idx', [0, self.Nx//2, self.Nx-1]) # Default to observing three dimensions if not specified
         self.Nq = len(self.observed_idx)
 
-        super().__init__(psi0=psi0, dt=dt, integrator_class=IVPIntegrator, **model_dict)
+        super().__init__(psi0=psi0, dt=dt, **model_dict)
 
         # measured 1/lambda1 at this F (Nx=10 table only; reset_model derives it
         # again for a new F)
