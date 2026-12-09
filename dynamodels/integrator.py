@@ -357,8 +357,17 @@ class IVPIntegrator(Integrator):
         (``IVPIntegrator.max_steps = 10**5``), which changes the default of
         every integrator that has not set its own. Unlike `method`, it is a
         class attribute.
+    n_workers : int or None
+        Largest number of worker processes in the pool of an ensemble
+        forecast (default None: one per CPU core). The pool has
+        ``min(m, n_workers)`` workers, each holding a copy of the model, so a
+        large ensemble of a large model may need a smaller pool to fit in
+        memory. Set it on one integrator (``model.integrator.n_workers = 4``)
+        before the first forecast, or on the class
+        (``IVPIntegrator.n_workers = 4``) for every integrator.
     """
     max_steps = 10_000
+    n_workers = None
 
     def __init__(self, model_instance, method: str = 'RK45'):
         super().__init__(model_instance)
@@ -376,7 +385,7 @@ class IVPIntegrator(Integrator):
 
         if self._pool is None and self.model.m > 1:
             # One pool of worker processes, shared by the members
-            n_workers = min(self.model.m, mp.cpu_count())
+            n_workers = min(self.model.m, self.n_workers or mp.cpu_count())
             logger.debug('%s: starting a pool of %d worker %s for the %d ensemble members (%s).',
                          _model_name(self.model), n_workers, 'process' if n_workers == 1 else 'processes',
                          self.model.m, type(self).__name__)

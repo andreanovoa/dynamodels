@@ -16,7 +16,9 @@ integrator, set by its constructor, so `IVPIntegrator.method = 'DOP853'` on
 the class has no effect. In contrast, `max_steps` (below) is a class
 attribute: `model.integrator.max_steps = 10**5` changes the limit of one
 model, and `IVPIntegrator.max_steps = 10**5` changes the default of every
-model.
+model. `n_workers` caps the pool in the same way, e.g.
+`model.integrator.n_workers = 4` for an ensemble too large for one worker per
+core in memory.
 
 An `IVPIntegrator` forecast stops with an error, instead of stalling, when a
 member is not finite or diverges. A member whose initial state holds a NaN or

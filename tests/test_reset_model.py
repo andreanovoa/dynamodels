@@ -98,10 +98,10 @@ def test_reset_ensemble(est_alpha):
 
 def test_reset_keeps_the_integrator():
     v = VdP()
-    v.integrator.method, v.integrator.max_steps = 'LSODA', 50
+    v.integrator.method, v.integrator.max_steps, v.integrator.n_workers = 'LSODA', 50, 2
     v.reset_model()
     assert type(v.integrator).__name__ == 'IVPIntegrator'
-    assert (v.integrator.method, v.integrator.max_steps) == ('LSODA', 50)
+    assert (v.integrator.method, v.integrator.max_steps, v.integrator.n_workers) == ('LSODA', 50, 2)
     v.close()
     dt = 0.1 / (16 / 71)  # a step that the dt setter of Model rounds, and KS keeps exactly
     k = advanced(KS(Nx=32, dt=dt, L=10.0), Nt=5)

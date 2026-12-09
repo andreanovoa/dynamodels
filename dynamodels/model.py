@@ -738,7 +738,7 @@ class Model:
         `alpha` are captured afresh. The time step `dt` and the parameters in
         `params` keep their values unless they are overridden. The model gets
         a new integrator of the same class, to which an `IVPIntegrator` passes
-        its `method` and `max_steps`; other attributes set on the old
+        its `method`, `max_steps` and `n_workers`; other attributes set on the old
         integrator are not carried over, and a subclass of `Integrator` whose
         constructor needs arguments besides the model cannot be reset this
         way. An ensemble keeps the configuration
@@ -833,7 +833,7 @@ class Model:
 
             if Na:  # the history carries the estimated parameters, as after init_ensemble
                 self.update_history(psi=psi0[np.newaxis], t=np.array([0.]), reset=True)
-            for key in ('method', 'max_steps'):  # solver settings of an IVPIntegrator, chosen after construction
+            for key in ('method', 'max_steps', 'n_workers'):  # settings of an IVPIntegrator, chosen after construction
                 if key in vars(old):
                     setattr(self.integrator, key, vars(old)[key])
             self.reset_derived(dt, **kwargs)

@@ -180,3 +180,14 @@ def test_a_new_number_of_members_closes_the_pool(caplog):
     closing = CLOSING.format('Lorenz63', 'IVPIntegrator')
     assert pool_messages(caplog) == [starting('Lorenz63', 2), closing, starting('Lorenz63', 6), closing,
                                      starting('Lorenz63', 3), closing]
+
+
+def test_n_workers_caps_the_pool(caplog):
+    model = Lorenz63()
+    model.init_ensemble(m=3, std_phi=0.1)
+    model.integrator.n_workers = 2
+    with caplog.at_level(logging.DEBUG, logger='dynamodels'):
+        model.time_integrate(Nt=2)
+        model.close()
+    assert pool_messages(caplog)[0] == 'Lorenz63: starting a pool of 2 worker processes for the 3 ensemble members ' \
+                                       '(IVPIntegrator).'
