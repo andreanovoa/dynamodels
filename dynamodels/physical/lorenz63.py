@@ -206,22 +206,3 @@ def plot_attractor(psi_cases, color=None, figsize=(8, 6)):
             for ax, i, j in projections:
                 ax.plot(psi_proc[:, i], psi_proc[:, j], c=c, alpha=.8, lw=.5)
                 ax.set(xlabel=lbl[i], ylabel=lbl[j])
-
-
-
-# %%
-
-
-if __name__ == "__main__":
-    # test Lorenz63 model
-    model = Lorenz63()
-    psi, t = model.time_integrate(Nt=100)
-    model.update_history(psi, t)
-
-    print(model.get_observables(Nt=5))
-
-
-
-
-
-# %%
