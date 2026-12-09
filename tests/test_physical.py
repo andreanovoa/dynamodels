@@ -363,9 +363,6 @@ def test_ks_etdrk4_matches_reference_integration():
     # with u_t = L u + N(u)/6 (a 6x-amplitude rescale of KS), 7% off a reference
     # integration by t = 0.5. The standard Kassam-Trefethen scheme must track an
     # integrating-factor RK4 reference at fine step to high accuracy.
-    # keep |dt * L_hat| < 15 for every mode so the contour quadrature is exact
-    # for all of them (far-outside modes deliberately match the dense-operator
-    # stack's behavior instead -- see ETDRK4_f_terms)
     dt, L, Nx, Nt = 0.005, 22.0, 48, 100
     m = KS(Nx=Nx, dt=dt, L=L, seed=0, initial_amplitude=1.0)
     k = m.k
@@ -393,6 +390,37 @@ def test_ks_etdrk4_matches_reference_integration():
     # ~5e-5 is the scheme's genuine truncation error at this dt with an O(1)
     # rough IC; the pre-0.3.2 scheme sat at ~7e-2 regardless of dt.
     assert rel < 1e-3, f'KS ETDRK4 deviates from reference integration: rel err {rel:.2e}'
+
+
+def _phi_closed_forms(z, dt):
+    """Closed-form ETDRK4 coefficients (Q, f1, f2, f3) at z = dt*L, in the file's convention."""
+    ez = np.exp(z)
+    return (dt * (np.exp(z / 2) - 1) / z,
+            dt * (-4 - z + ez * (4 - 3 * z + z**2)) / z**3,
+            dt * (2 + z + ez * (z - 2)) / z**3,
+            dt * (-4 - 3 * z - z**2 + ez * (4 - z)) / z**3)
+
+
+def test_ks_etdrk4_coefficients_exact_for_every_mode(monkeypatch):
+    # A contour of radius 15 around the origin was wrong for modes with |dt*L| near or
+    # beyond 15. The per-mode coefficients must match the closed forms at any z, and on
+    # stiff cases where most modes lie far out on the negative real axis.
+    z = np.array([-1.0, -20.0, 5.0, 20.0])
+    m = KS(Nx=8, dt=1.0)
+    monkeypatch.setattr(KS, '_KS__linear_operator', property(lambda self: z[:, None]))
+    m.ETDRK4_f_terms = None
+    cases = [(z[:, None], 1.0, m.ETDRK4_f_terms)]
+    monkeypatch.undo()
+    for kw in (dict(Nx=128, dt=0.05, L=20 * np.pi, nu=1.0),        # chaotic
+               dict(Nx=128, dt=0.1, L=2 * np.pi, nu=16 / 71)):     # quasi-periodic
+        m = KS(**kw)
+        zk = m.dt * (m.k**2 - m.nu * m.k**4)[:, None]
+        keep = np.abs(zk[:, 0]) > 0.1            # the closed forms cancel badly near z = 0
+        cases.append((zk[keep], m.dt, {n: c[keep] for n, c in m.ETDRK4_f_terms.items() if n != 'nonlinear_operator'}))
+    for zk, dt, terms in cases:
+        for name, ref in zip(('Q', 'f1', 'f2', 'f3'), _phi_closed_forms(zk, dt)):
+            assert terms[name].shape == ref.shape and terms[name].dtype == np.float64
+            np.testing.assert_allclose(terms[name], ref, rtol=1e-10, atol=0, err_msg=name)
 
 
 def test_ks_exact_dt_preserved():

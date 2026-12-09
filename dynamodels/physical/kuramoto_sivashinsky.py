@@ -295,41 +295,29 @@ class KS(Model):
     def ETDRK4_f_terms(self, _):
         """Kassam-Trefethen ETDRK4 coefficients (E, E2, Q, f1, f2, f3) per Fourier mode.
 
-        The exponentials are exact; the phi-function coefficients Q/f1/f2/f3 are
-        evaluated with the resolvent contour integral on the half circle |z| = 15
-        (M = 32 points, real-part symmetrization) around the origin -- the same
-        quadrature rule used for the dense-operator ETDRK4 coefficients in the
-        qlROM stack, so a Galerkin projection of this discretization reproduces
-        this model's discrete map. Note: for modes with |dt*L| > 15 (far outside
-        the contour) the quadrature returns ~0 instead of the tiny exact value;
-        those modes are overdamped (E ~ exp(dt*L) ~ 0) and their nonlinear-response
-        error is negligible, matching the established dense-operator behavior.
+        The exponentials are exact. The phi-function coefficients Q, f1, f2, f3 are
+        evaluated by the Kassam-Trefethen contour integral on a unit circle centred
+        on each z_k = dt*L_k (M = 32 points on the upper half, real part taken), which
+        avoids the cancellation of the closed forms at small |z_k| and is exact to
+        round-off for every mode, however stiff.
         """
         L = self.__linear_operator
 
-        M = 32          # contour quadrature points
-        R = 15.0        # contour radius
-        z = R * np.exp(1j * np.pi * (np.arange(1, M + 1) - 0.5) / M)   # (M,)
-        ez, ez2 = np.exp(z), np.exp(z / 2)
-
-        # resolvent 1/(z - dt*L) per (mode, contour point)
-        res = 1.0 / (z[np.newaxis, :] - self.dt * L)                    # (Nk, 1) -> (Nk, M)
-
-        hQ = ez2 - 1.0
-        hf1 = (-4.0 - z + ez * (4.0 - 3.0 * z + z**2)) / z**2
-        hf2 = (2.0 + z + ez * (z - 2.0)) / z**2
-        hf3 = (-4.0 - 3.0 * z - z**2 + ez * (4.0 - z)) / z**2
+        M = 32          # contour points on the upper half circle
+        r = np.exp(1j * np.pi * (np.arange(1, M + 1) - 0.5) / M)       # (M,)
+        LR = self.dt * L + r[np.newaxis, :]                             # (Nk, M)
+        eLR = np.exp(LR)
 
         def _coef(h):
-            return self.dt * np.real(np.mean(h[np.newaxis, :] * res, axis=-1))[:, None]
+            return self.dt * np.real(np.mean(h, axis=-1))[:, None]
 
         self._ETDRK4_f_terms = dict(
             E=np.exp(self.dt * L),
             E2=np.exp(self.dt * L / 2),
-            Q=_coef(hQ),
-            f1=_coef(hf1),
-            f2=_coef(hf2),
-            f3=_coef(hf3),
+            Q=_coef((np.exp(LR / 2) - 1.0) / LR),
+            f1=_coef((-4.0 - LR + eLR * (4.0 - 3.0 * LR + LR**2)) / LR**3),
+            f2=_coef((2.0 + LR + eLR * (LR - 2.0)) / LR**3),
+            f3=_coef((-4.0 - 3.0 * LR - LR**2 + eLR * (4.0 - LR)) / LR**3),
             # Single underscore on purpose: pickle rebuilds this cached bound method as
             # getattr(self, '_nonlinear_operator'), which a name-mangled (double underscore) method fails.
             nonlinear_operator=self._nonlinear_operator,
@@ -349,8 +337,8 @@ class KS(Model):
         u_{n+1} = exp(L h) u_n + f1 N(u_n) + 2 f2 (N(a_n) + N(b_n)) + f3 N(c_n)
 
         where h is the timestep, L the (diagonal) linear operator, N the
-        nonlinear operator, and Q, f1, f2, f3 the contour-integrated
-        phi-function coefficients (see ETDRK4_f_terms). The linear part is
+        nonlinear operator, and Q, f1, f2, f3 the phi-function coefficients
+        (see ETDRK4_f_terms). The linear part is
         integrated exactly; the nonlinear terms with fourth-order accuracy.
         """
 
