@@ -351,6 +351,10 @@ def test_create_dataset(tmp_path):
     # Nx must key the cache: a different structural size gets its own file
     d10, p10 = create_dataset(Lorenz96, str(tmp_path), num_lyap_times=2, Nx=10)
     assert p10 != path and d10['clean_data'].shape[1] == 10
+    # a dt other than the default keys the cache; the default dt keeps the old name
+    d2, p2 = create_dataset(Lorenz63, str(tmp_path), num_lyap_times=2, seed=1, dt=0.01)
+    assert p2 != path and np.isclose(d2['t'][1] - d2['t'][0], 0.01)
+    assert create_dataset(Lorenz63, str(tmp_path), num_lyap_times=2, seed=1, dt=Lorenz63().dt)[1] == path
     # xf changes the dynamics of Rijke without changing its size: it must key the cache too
     d02, p02 = create_dataset(Rijke, str(tmp_path), num_lyap_times=1)
     d03, p03 = create_dataset(Rijke, str(tmp_path), num_lyap_times=1, xf=0.3)

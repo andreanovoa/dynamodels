@@ -305,8 +305,8 @@ def create_dataset(model_class, data_folder, num_lyap_times=300,
     trains on all the state variables; select its inputs downstream.
 
     The cache file is keyed by `Model.filename` (which encodes the non-default
-    parameters, ``fixed_params`` such as Lorenz96's ``Nx`` included) plus the record
-    length, noise level and seed.
+    parameters, ``fixed_params`` such as Lorenz96's ``Nx`` included), plus `dt` if
+    it is not the default of the model, the record length, noise level and seed.
 
     Returns
     -------
@@ -317,8 +317,10 @@ def create_dataset(model_class, data_folder, num_lyap_times=300,
     """
     model = model_class(**kwargs)
     N_lyap = int(model.t_lyap / model.dt)
+    # a dt other than the default enters the key (the default keeps the names of earlier caches)
+    dt_key = f'_dt{model.dt}' if 'dt' in kwargs and model.dt != model_class().dt else ''
     filename = os.path.join(
-        data_folder, f'{model.filename}_Nlyap{num_lyap_times}_noise{noise_level}_seed{seed}')
+        data_folder, f'{model.filename}{dt_key}_Nlyap{num_lyap_times}_noise{noise_level}_seed{seed}')
 
     try:
         dataset = load_from_mat_file(filename)
