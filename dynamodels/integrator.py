@@ -233,7 +233,7 @@ class DiscreteIntegrator(Integrator):
             self.relation_integrator_output = 1.0
 
 
-    def advance_single(self, Nt: int = 100, **kwargs) -> tuple[np.ndarray, np.ndarray]:
+    def advance_single(self, Nt: int = 100, averaged: bool = False, **kwargs) -> tuple[np.ndarray, np.ndarray]:
         """Advance the model via `model.time_step`, resampled onto the
         requested output times.
 
@@ -241,9 +241,14 @@ class DiscreteIntegrator(Integrator):
         ----------
         Nt : int
             Number of *output* forecast steps (at spacing `dt_output`).
+        averaged : bool
+            If True, forwarded to ``model.time_step(Nt, averaged=True)``,
+            which integrates the ensemble mean and keeps each member's
+            deviation from it (`KS`, `KS2D`). If False, `time_step` is
+            called with `Nt` alone, so a map without `averaged` works.
         **kwargs
             Accepted for interface compatibility with `advance_ensemble`
-            (e.g. `averaged`, `alpha`) but not used here.
+            (e.g. `alpha`) but not used here.
 
         Returns
         -------
@@ -262,7 +267,7 @@ class DiscreteIntegrator(Integrator):
 
         Nt_step = int(np.ceil(Nt * self.relation_integrator_output))
 
-        psi, t = model.time_step(Nt=Nt_step)
+        psi, t = model.time_step(Nt=Nt_step, averaged=True) if averaged else model.time_step(Nt=Nt_step)
 
         # Equal lengths do not imply equal times: with dt_output != dt_integrator a short
         # request (e.g. Nt=1 at upsample=2 -> Nt_step=1) gives two arrays of the same
@@ -280,9 +285,9 @@ class DiscreteIntegrator(Integrator):
             return psi_interp[1:], t_out[1:]
 
     def advance_ensemble(self, Nt = 100, averaged = False, alpha = None):
-        """Identical to `advance_single`; `averaged` and `alpha` are
-        forwarded but unused (the discrete map is applied uniformly to
-        however many members `model.time_step` handles internally).
+        """Identical to `advance_single`: the discrete map advances however
+        many members `model.time_step` handles; `averaged` is forwarded and
+        `alpha` is unused.
         """
         return self.advance_single(Nt, averaged=averaged, alpha=alpha)
 

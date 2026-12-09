@@ -614,3 +614,17 @@ def test_ks_observables_at_given_indices():
     model = KS()
     loc = np.array([0, 5])
     np.testing.assert_allclose(model.get_observables(loc=loc), model.get_observables(loc='all')[loc])
+
+
+@pytest.mark.parametrize('make', [lambda: KS(Nx=32, seed=1), lambda: KS2D(Nx=16, Ny=16, nu1=0.5, nu2=0.35, dt=0.1)],
+                         ids=['KS', 'KS2D'])
+def test_discrete_averaged_forecast_keeps_the_deviations(make):
+    """averaged=True reaches time_step: the mean is integrated and each member keeps its deviation from it."""
+    model = make()
+    model.t_transient = 0.
+    model.init_ensemble(m=3, std_phi=0.1)
+    psi0 = model.current_state.copy()
+    psi, _ = model.time_integrate(Nt=5, averaged=True)
+    np.testing.assert_allclose(psi - psi.mean(axis=-1, keepdims=True), np.broadcast_to(
+        psi0 - psi0.mean(axis=-1, keepdims=True), psi.shape), atol=1e-12)
+    assert not np.allclose(psi, model.time_integrate(Nt=5)[0])     # differs from the member-by-member forecast

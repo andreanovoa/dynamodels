@@ -356,7 +356,7 @@ class KS(Model):
         t = np.round(self.current_time + np.arange(Nt + 1) * self.dt, self.precision_t)
 
 
-        if averaged and self.ensemble:
+        if averaged and u0_hat.shape[1] > 1:
             u0_hat_mean = np.mean(u0_hat, axis=1, keepdims=True)
             psi_deviation = u0_hat - u0_hat_mean
 
