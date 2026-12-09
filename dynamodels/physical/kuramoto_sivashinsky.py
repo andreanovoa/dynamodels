@@ -199,7 +199,7 @@ class KS(Model):
         """
         if loc is None:
             loc = self.sensor_locations
-        elif loc.lower() == 'all':
+        elif isinstance(loc, str) and loc.lower() == 'all':
             loc = np.arange(self.Nx)
 
         if Nt == 1:

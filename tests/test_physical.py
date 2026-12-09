@@ -634,3 +634,9 @@ def test_ivp_forecast_does_not_depend_on_the_estimated_parameters():
 def test_vdp_unknown_law_raises():
     with pytest.raises(ValueError, match='unknown law'):
         VdP(law='Cubic').time_integrate(2)
+
+
+def test_ks_observables_at_given_indices():
+    model = KS()
+    loc = np.array([0, 5])
+    np.testing.assert_allclose(model.get_observables(loc=loc), model.get_observables(loc='all')[loc])
