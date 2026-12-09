@@ -907,20 +907,11 @@ class Model:
         if psi is None:
             psi = self.current_state
 
-        if psi.shape[0] == self.Nphi:
-            return [self.alpha0.copy()] * psi.shape[-1]
-
-        # ensure psi has members on last axis
-        if psi.ndim == 1:
+        if psi.ndim == 1:       # one member: members on the last axis, before its length is read as the members
             psi = psi[:, np.newaxis]
-
-        alpha_list = []
-        for mi in range(psi.shape[-1]):
-            alph = self.alpha0.copy()
-            alph.update(zip(self.est_alpha, psi[-self.Na:, mi]))
-            alpha_list.append(alph)
-
-        return alpha_list
+        if psi.shape[0] == self.Nphi:
+            return [self.alpha0.copy() for _ in range(psi.shape[-1])]      # one dict per member, not one shared
+        return [{**self.alpha0, **dict(zip(self.est_alpha, psi[-self.Na:, mi]))} for mi in range(psi.shape[-1])]
 
 
     # ================= Main Time Integration Method ================= #

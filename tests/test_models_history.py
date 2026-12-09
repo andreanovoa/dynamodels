@@ -430,3 +430,15 @@ def test_discrete_integrator_interpolates_onto_the_output_times():
         np.testing.assert_allclose(t, model.hist_t[-Nt:], rtol=0, atol=1e-12)
         np.testing.assert_allclose(psi[:, 0, 0], 1. + t, rtol=0, atol=1e-12)
     np.testing.assert_allclose(model.hist_t, np.arange(6) * 0.3, rtol=0, atol=1e-12)
+
+
+def test_get_alpha_gives_one_dict_per_member():
+    model = Lorenz63()
+    assert len(model.get_alpha(np.ones(3))) == 1                    # a 1-D state is one member
+    model.init_ensemble(m=3, std_phi=0.1)
+    alphas = model.get_alpha()
+    alphas[0]['rho'] = -1.
+    assert alphas[1]['rho'] == model.alpha0['rho'] == Lorenz63.rho   # the dicts are not shared
+    model.init_ensemble(m=3, std_alpha={'rho': [27, 29]})
+    assert len(model.get_alpha(model.current_state[:, 0])) == 1
+    model.close()
