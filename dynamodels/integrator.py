@@ -306,6 +306,11 @@ class IVPIntegrator(Integrator):
     with `Model.update_history` and ``reset=True``, the next forecast closes
     the pool and starts a new one. The start and the closing are logged at
     DEBUG, with the model and the integrator (see `dynamodels.set_verbose`).
+    Only the `Nphi` physical rows of the state are integrated, and the rows of
+    the estimated parameters (`est_alpha`) are carried unchanged: in
+    `solve_ivp` the constant rows would enter the error norm of the adaptive
+    step, so that the forecast of the physical state would depend on the
+    number of estimated parameters.
 
     Parameters
     ----------
@@ -460,7 +465,8 @@ class IVPIntegrator(Integrator):
         alpha = get_alpha()[0] if get_alpha is not None else pm.alpha0
 
         # --- IVP Logic
-        psi, reason = ivp_forecast_helper(y0=psi0[:, 0],
+        Nphi = _n_physical(pm, psi0)
+        psi, reason = ivp_forecast_helper(y0=psi0[:Nphi, 0],
                                           fun=pm.time_derivative,
                                           t=t_all,
                                           params={**alpha, **args},
@@ -469,7 +475,7 @@ class IVPIntegrator(Integrator):
                                           full_output=True)
 
         psi = _stack_members([psi], t_all, [reason], _model_name(pm), pm.precision_t)
-        return psi[1:], t_all[1:]
+        return _with_parameters(psi[1:], psi0, Nphi), t_all[1:]
 
 
     def advance_ensemble(self, Nt=100, averaged=False, alpha=None):
@@ -522,7 +528,9 @@ class IVPIntegrator(Integrator):
         self._check_finite(psi0)       # before the pool starts and before the mean of the averaged forecast
         args = pm.governing_eqns_params
 
-        # --- IVP Logic (Similar to previous Model.time_integrate) ---
+        # only the physical rows: the rows of the estimated parameters are constant, and in solve_ivp they would
+        # enter the error norm of the adaptive step and change the forecast of the physical state
+        Nphi = _n_physical(pm, psi0)
 
         if not averaged:
             # Ensemble run (using multiprocessing pool)
@@ -530,7 +538,7 @@ class IVPIntegrator(Integrator):
             # keyword arguments only (kwds), as in dynamodels 0.6.0: a serial stand-in for the pool, e.g. in the example
             # runners of biasda, calls f(**kwds)
             sol = [self.__pool.apply_async(ivp_forecast_helper,
-                                            kwds=dict(y0=psi0[:, mi].T, fun=pm.time_derivative, t=t_all,
+                                            kwds=dict(y0=psi0[:Nphi, mi], fun=pm.time_derivative, t=t_all,
                                                       params={**args, **alpha_list[mi]}, method=self.method,
                                                       max_steps=self.max_steps, full_output=True))
                     for mi in range(pm.m)]
@@ -540,10 +548,10 @@ class IVPIntegrator(Integrator):
         else:
             # Averaged forecast
             psi_mean0 = np.mean(psi0, axis=1, keepdims=True)
-            psi_deviation = psi0 - psi_mean0
+            psi_deviation = psi0[:Nphi] - psi_mean0[:Nphi]
             alpha = pm.get_alpha(psi_mean0)[0]
 
-            psi_mean, reason = ivp_forecast_helper(y0=psi_mean0[:, 0],
+            psi_mean, reason = ivp_forecast_helper(y0=psi_mean0[:Nphi, 0],
                                                    fun=pm.time_derivative,
                                                    t=t_all,
                                                    params={**alpha, **args},
@@ -557,8 +565,21 @@ class IVPIntegrator(Integrator):
 
         # Rearrange dimensions to be Nt+1 x N x m and remove initial condition
         psi = _stack_members(psi, t_all, reasons, _model_name(pm), pm.precision_t)
-        return psi[1:], t_all[1:]
+        return _with_parameters(psi[1:], psi0, Nphi), t_all[1:]
 
+
+
+def _n_physical(model, psi0):
+    """Number of physical rows of the state `psi0`: `model.Nphi`, or all the rows of a model that has no `Nphi`."""
+    return min(getattr(model, 'Nphi', psi0.shape[0]), psi0.shape[0])
+
+
+def _with_parameters(psi, psi0, Nphi):
+    """The forecast (Nt, Nphi, m) of the physical rows, followed by the rows ``psi0[Nphi:]`` of the estimated
+    parameters, which are constant."""
+    if psi0.shape[0] == Nphi:
+        return psi
+    return np.concatenate([psi, np.broadcast_to(psi0[Nphi:], (len(psi),) + psi0[Nphi:].shape)], axis=1)
 
 
 def _model_name(model):

@@ -567,3 +567,24 @@ def test_lorenz63_rk4_step_matches_the_scheme(h):
     out = Lorenz63.rk4_step(x0, dt, rho=rho, h=h)
     np.testing.assert_array_equal(out, x)
     np.testing.assert_array_equal(Lorenz63.rk4_step(x0[:, 0], dt, rho=rho[0], h=h), out[:, 0])
+
+
+def _annular_ensemble(integrator_class=None, est_alpha=('nu', 'c2beta')):
+    kw = {} if integrator_class is None else dict(integrator_class=integrator_class)
+    model = Annular(case='mixed', **kw)
+    model.update_history(*model.time_integrate(int(Annular.t_CR / model.dt)))
+    np.random.seed(0)
+    model.init_ensemble(m=4, std_phi=0.1, std_alpha=0.05, est_alpha=list(est_alpha))
+    return model
+
+
+def test_ivp_forecast_does_not_depend_on_the_estimated_parameters():
+    # only the physical rows are integrated: the constant rows of est_alpha would enter the error norm of RK45
+    aug = _annular_ensemble(est_alpha=('nu', 'c2beta'))
+    psi0, alphas = aug.current_state.copy(), aug.get_alpha()
+    psi, _ = aug.time_integrate(500)
+    aug.close()
+    for j in (0, 3):    # each member as a single model with its parameters and no estimated parameters
+        single = Annular(case='mixed', psi0=psi0[:4, j], nu=alphas[j]['nu'], c2beta=alphas[j]['c2beta'])
+        one, _ = single.time_integrate(500)
+        np.testing.assert_allclose(psi[:, :4, j], one[:, :, 0], rtol=0, atol=1e-8 * np.abs(one).max())
