@@ -40,6 +40,7 @@ def test_ks2d_cases():
     assert c.Lhat.shape == (64, 64), 'case must be applied before the operator is built'
     o = KS2D(case='chaotic', Nx=128, Ny=128)
     assert o.Nx == 128 and o.nu1 == 0.1
+    assert KS2D(case='travelling').dt == 0.1 and KS2D(case='travelling', dt=0.05).dt == 0.05   # as the table says
     with pytest.raises(ValueError):
         KS2D(case='nope')
     for mm in (m, c, o):
