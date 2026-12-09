@@ -425,3 +425,11 @@ def test_integer_psi0_keeps_float_states():
     model.update_history(*model.time_integrate(5))
     assert model.hist.dtype == float
     assert not np.all(model.hist[1:] == np.round(model.hist[1:]))
+
+
+def test_explicit_est_alpha_picks_from_a_std_alpha_dict():
+    model = Lorenz63()
+    model.init_ensemble(m=3, est_alpha=['rho'], std_alpha={'rho': [27, 29], 'beta': [2, 3]})
+    assert list(model.est_alpha) == ['rho']
+    with pytest.raises(ValueError, match="names \\['beta'\\]"):
+        Lorenz63().init_ensemble(m=3, est_alpha=['beta'], std_alpha={'rho': [27, 29]})

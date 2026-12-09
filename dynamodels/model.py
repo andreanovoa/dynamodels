@@ -1050,7 +1050,7 @@ class Model:
             Std (or {name: std}) for parameter perturbations.
         est_alpha : list[str], optional
             Names of parameters to augment into the state, from `params`.
-            If empty, and std_alpha is a dict, all parameters in std_alpha are estimated. If empty and std_alpha is not a dict, no parameters are estimated.
+            If empty, and std_alpha is a dict, all parameters in std_alpha are estimated; if not empty, only those (each must have a key in the dict). If empty and std_alpha is not a dict, no parameters are estimated.
         distribution_phi : str
             Sampling distribution for state ("normal" or "uniform").
         distribution_alpha : str
@@ -1107,7 +1107,12 @@ class Model:
         est_old = list(self.est_alpha)  # the names of the parameter rows of the current state, if any
 
         if isinstance(std_alpha, dict):
-            est_alpha = sorted(list(std_alpha.keys()))
+            # an explicit est_alpha picks its names from the dict; an empty one estimates every key
+            missing = sorted(set(est_alpha) - set(std_alpha))
+            if missing:
+                raise ValueError(f'init_ensemble: est_alpha names {missing}, which std_alpha (a dict) has no '
+                                 'spread for')
+            est_alpha = sorted(est_alpha or std_alpha)
             # mean_vector_to_ensemble iterates std_alpha.values(), so its row order is the
             # dict's insertion order. est_alpha is sorted, and everything downstream
             # (get_alpha, alpha_limits_matrix, plotting) indexes rows by est_alpha position.
