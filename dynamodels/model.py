@@ -90,8 +90,6 @@ class Model:
         Copy of `alpha0` taken at construction (and by `reset_model`); not
         updated automatically as parameters evolve (use `get_alpha` for
         per-member current values).
-    initialized : bool
-        Set to True once `__init__` has completed.
     results_folder : str or None
         Optional path for saving results.
     """
@@ -110,7 +108,6 @@ class Model:
     Nq = 1
     alpha = None
 
-    initialized = False
     results_folder = None
 
     @typechecked
@@ -153,9 +150,8 @@ class Model:
                             reset=True)
 
         # ======================== SET RNG ================================== ##
-        self.print_params = self.define_print_params()
+        self.print_params = [*self.params, *self.extra_print_params]
         self.set_fixed_params()
-        self.initialized = True
 
         # ================= INITIALISE INTEGRATOR STRATEGY ================== ##
         # The model holds an instance of the specific Integrator
@@ -188,10 +184,6 @@ class Model:
             t = (np.arange(0, psi.shape[0]) * self.dt).round(self.precision_t) + self.current_time
         if isinstance(t, float):
             t = np.array([t])
-
-        # if modify_saved_states:
-            # print(f"Updating history with new state of shape {psi.shape} and time array {t}. \
-            #     Reset={reset}, modify_saved_states={modify_saved_states}")
 
         self.history.update_history(psi, t=t, reset=reset, modify_saved_states=modify_saved_states)
 
@@ -377,12 +369,6 @@ class Model:
             raise ValueError(f"State array psi has invalid number of dimensions: {psi.ndim}={psi.shape}. Expected 1, 2, or 3.")
         return psi
 
-    def define_print_params(self):
-        """list of str: Parameter names shown by `print_parameters` — `params`
-        followed by `extra_print_params`.
-        """
-        return [*self.params, *self.extra_print_params]
-
     @staticmethod
     def t_lyap_from_table(value, table, fallback):
         """Parameter-dependent Lyapunov time from a table of measured exponents.
@@ -418,7 +404,6 @@ class Model:
 
             if isinstance(value, np.ndarray) and value.ndim == 1:
                 value = np.array([value]).T
-            self._psi0 = np.array(value)
 
         self._psi0 = np.array(value)
 
@@ -478,9 +463,6 @@ class Model:
         """int: Number of decimal places used to round time stamps, derived
         from `dt` (set as a side effect of the `dt` setter).
         """
-        if not hasattr(self, '_precision_t'):
-            if not hasattr(self, '_dt'):
-                raise AttributeError("dt must be set before accessing precision_t.")
         return self._precision_t
 
 
@@ -695,21 +677,6 @@ class Model:
 
         self._M = M
 
-
-    @property
-    def Ma(self):
-        r"""ndarray: Parameter observation operator, shape $(N_\alpha, N)$.
-
-        Selects the $N_\alpha$ estimated-parameter rows from the
-        analysis-augmented state $[\phi;\alpha;y]$: the block matrix
-        $[\mathbf{0}_{N_\alpha\times N_\phi},\ \mathbb{I}_{N_\alpha},\
-        \mathbf{0}_{N_\alpha\times N_q}]$.
-        """
-        if not hasattr(self, '_Ma'):
-            self._Ma = np.hstack((np.zeros([self.Na, self.Nphi]),
-                                            np.eye(self.Na),
-                                            np.zeros([self.Na, self.Nq])))
-        return self._Ma
 
     # ------------------------- Functions for update/initialise the model --------------------------- #
 
@@ -941,7 +908,6 @@ class Model:
             psi = self.current_state
 
         if psi.shape[0] == self.Nphi:
-            # print('using the same get_alpha')
             return [self.alpha0.copy()] * psi.shape[-1]
 
         # ensure psi has members on last axis
@@ -1193,10 +1159,6 @@ class Model:
 
         if self.m != m_old:     # a pool started for the old members does not serve the new ones
             self.integrator.close()     # not self.close(): a subclass may close more, e.g. the forecaster of a bias
-        # print(
-        #     f"OK: Initialised {self.filename} history "
-        #     f"shape={self.hist.shape}  t={self.hist_t}"
-        # )
 
 
     # ============================== Visualization methods ============================== #

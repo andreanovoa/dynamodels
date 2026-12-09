@@ -198,14 +198,8 @@ class HistoryTracker:
             self.current_ti = t1
 
 
-    def _increase_hist_size(self, Nt=None):
-        """
-        With this I avoid np.concatenate every time I want to add new data to history.
-        """
-
-        if Nt is None:
-            Nt = self._initial_capacity
-
+    def _increase_hist_size(self, Nt):
+        """Grow the buffer by `Nt` slots in one allocation, instead of a concatenate on every append."""
         new_capacity = self.capacity + Nt
 
         # Create new, larger arrays
