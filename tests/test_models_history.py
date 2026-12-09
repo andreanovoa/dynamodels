@@ -418,3 +418,10 @@ def test_init_ensemble_again_reads_the_parameter_rows_by_their_own_names(m0):
     model.init_ensemble(m=4, std_alpha={'beta': (2., 3.)})     # the same names again
     assert model.hist.shape == (1, 4, 4)
     model.close()
+
+
+def test_integer_psi0_keeps_float_states():
+    model = Lorenz63(psi0=[1, 2, 3])
+    model.update_history(*model.time_integrate(5))
+    assert model.hist.dtype == float
+    assert not np.all(model.hist[1:] == np.round(model.hist[1:]))

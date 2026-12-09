@@ -91,10 +91,10 @@ class HistoryTracker:
         Nt = max(new_history.shape[0], self._initial_capacity)
 
         # Initialize the history arrays
-        # Preserve dtype: complex-state models (e.g. KS Fourier modes) must not
-        # be truncated to their real part.
+        # At least float: an integer psi0 would round every later state; complex states (e.g. KS Fourier modes)
+        # stay complex, so they are not truncated to their real part.
         self._hist = np.empty((Nt, new_history.shape[1], new_history.shape[2]),
-                              dtype=new_history.dtype)
+                              dtype=np.result_type(new_history.dtype, float))
         self._hist_t = np.empty((Nt,))
         # Store the reset history
 
