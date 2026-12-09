@@ -6,7 +6,7 @@ import pytest
 from scipy.integrate import OdeSolver, solve_ivp
 
 import dynamodels.integrator as integrator
-from dynamodels import HistoryTracker
+from dynamodels import HistoryTracker, Model
 from dynamodels.physical import KS, Lorenz63, Lorenz96, Rijke, VdP
 
 
@@ -381,3 +381,52 @@ def test_mean_vector_to_ensemble_spreads():
     np.testing.assert_array_equal(draw([0.1, 0.1], 'uniform'), draw(0.1, 'uniform'))
     with pytest.raises(TypeError):
         draw(True)
+
+
+def test_init_ensemble_follows_the_seed():
+    def ensemble(seed):
+        model = Lorenz63(seed=seed)
+        model.t_transient = 0.
+        model.init_ensemble(m=4, std_phi=0.1, std_alpha={'rho': [27, 29]})
+        return model.current_state
+
+    np.testing.assert_array_equal(ensemble(3), ensemble(3))
+    assert not np.allclose(ensemble(3), ensemble(4))
+
+
+def test_create_long_timeseries_appends_the_forecast():
+    model, ref = Lorenz63(t_transient=0.1), Lorenz63(t_transient=0.1)
+    model.create_long_timeseries()                      # Nt = 10 t_transient / dt = 50
+    psi, t = ref.time_integrate(50)
+    assert model.hist.shape[0] == 51 and model.current_time == t[-1] == 1.0
+    np.testing.assert_array_equal(model.hist[1:], psi)
+    ref.close()
+
+
+class Ramp(Model):
+    """x(t) = x0 + t, stepped at dt_step = 0.2 and output at dt = 0.3: linear interpolation is exact."""
+    params = []
+    Nq = 1
+    dt_step = 0.2
+
+    def __init__(self):
+        super().__init__(psi0=np.array([1.]), dt=0.3, integrator_class=integrator.DiscreteIntegrator)
+
+    @property
+    def obs_labels(self):
+        return ['$x$']
+
+    def time_step(self, Nt):
+        t = np.round(self.current_time + np.arange(Nt + 1) * self.dt_step, 12)
+        return self.current_state[None] + (t - self.current_time)[:, None, None], t
+
+
+def test_discrete_integrator_interpolates_onto_the_output_times():
+    model = Ramp()
+    assert model.integrator.relation_integrator_output == 1.5
+    for Nt in (1, 4):       # Nt * 1.5 internal steps, rounded up: never extrapolated
+        psi, t = model.time_integrate(Nt)
+        model.update_history(psi, t)
+        np.testing.assert_allclose(t, model.hist_t[-Nt:], rtol=0, atol=1e-12)
+        np.testing.assert_allclose(psi[:, 0, 0], 1. + t, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(model.hist_t, np.arange(6) * 0.3, rtol=0, atol=1e-12)
