@@ -255,10 +255,8 @@ class Rijke(Model):
 
     # _______________ Rijke specific properties and methods ________________ #
     @property
-    def obs_labels(self, loc=None):
-        if loc is None:
-            loc = np.expand_dims(self.x_mic, axis=1)
-        return [f"$p'(x = {x:.2f})$" for x in loc[:, 0]]
+    def obs_labels(self):
+        return [f"$p'(x = {x:.2f})$" for x in self.x_mic]
 
     @property
     def state_labels(self):
@@ -355,7 +353,7 @@ class Rijke(Model):
         # Compute damping and heat release law
         zeta = C1 * (jpiL * L / np.pi) ** 2 + C2 * (jpiL * L / np.pi) ** .5
 
-        MF = meanFlow.copy()  # Physical properties
+        MF = meanFlow  # Physical properties (read only)
         if law == 'sqrt':
             q_dot = MF['p'] * MF['u'] * beta * (
                     np.sqrt(abs(1. / 3 + u_tau / MF['u'])) - np.sqrt(1. / 3))  # [W/m2]=[m/s3]

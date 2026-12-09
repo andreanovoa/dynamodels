@@ -147,13 +147,9 @@ class Annular(Model):
 
     # _______________  Specific properties and methods ________________ #
     @property
-    def obs_labels(self, loc=None, measure_modes=False):
-        if measure_modes:
-            return ["$\\eta_1$", '$\\eta_2$']
-        else:
-            if loc is None:
-                loc = self.theta_mic
-            return [f"$p(\\theta={int(np.round(np.degrees(th)))}^\\circ)$" for th in np.array(loc)]
+    def obs_labels(self):
+        return [f"$p(\\theta={int(np.round(np.degrees(th)))}^\\circ)$" for th in self.theta_mic]
+
     @property
     def state_labels(self):
         return  ['$\\eta_{a}$', '$\\dot{\\eta}_{a}$', '$\\eta_{b}$', '$\\dot{\\eta}_{b}$']

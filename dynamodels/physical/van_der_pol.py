@@ -33,7 +33,6 @@ class VdP(Model):
     beta = 70.                  # Linear growth rate [1/s]
     kappa = 4.0                 # Nonlinear saturation coefficient [1/s]
     zeta = 60.0                 # Damping coefficient [1/s]
-    gamma = 1.7                 # Higher order nonlinearity coefficient (used only if cubic law)
     omega = 2 * np.pi * 120.    # Natural frequency [rad/s]
     law = 'tan'                 # 'cubic' or 'tan' heat release law
 
