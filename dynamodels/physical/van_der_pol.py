@@ -1,6 +1,5 @@
 import numpy as np
 
-from ..integrator import IVPIntegrator
 from ..model import Model
 
 
@@ -34,7 +33,6 @@ class VdP(Model):
     beta = 70.                  # Linear growth rate [1/s]
     kappa = 4.0                 # Nonlinear saturation coefficient [1/s]
     zeta = 60.0                 # Damping coefficient [1/s]
-    gamma = 1.7                 # Higher order nonlinearity coefficient (used only if cubic law)
     omega = 2 * np.pi * 120.    # Natural frequency [rad/s]
     law = 'tan'                 # 'cubic' or 'tan' heat release law
 
@@ -49,7 +47,7 @@ class VdP(Model):
         psi0 = model_dict.pop('psi0', np.array([0.1, 0.1]))
         dt = model_dict.pop('dt', 1e-4)
 
-        super().__init__(psi0=psi0, dt=dt, integrator_class=IVPIntegrator, **model_dict)
+        super().__init__(psi0=psi0, dt=dt, **model_dict)
 
         #  Add fixed input_parameters
         self.alpha_labels = dict(beta='$\\beta$', zeta='$\\zeta$', kappa='$\\kappa$')
@@ -76,6 +74,8 @@ class VdP(Model):
             dmu_dt -= mu * kappa * eta ** 2
         elif law == 'tan':  # arc tan model
             dmu_dt -= mu * (kappa * eta ** 2) / (1. + kappa / beta * eta ** 2)
+        else:
+            raise ValueError(f"VdP: unknown law {law!r}; use 'cubic' or 'tan'")
 
         return (mu, dmu_dt) + (0,) * (len(psi) - 2)
 

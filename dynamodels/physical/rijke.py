@@ -2,7 +2,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy.interpolate import splev, splrep
 
-from ..integrator import IVPIntegrator
 from ..model import Model
 from ..utils import Cheb, _warn, normalized_time
 
@@ -98,6 +97,11 @@ class Rijke(Model):
     limit cycle), ``'frequency_locked'``, ``'chaotic'``, and ``'relaminarized'``
     (a period-3 limit cycle). Explicit keyword arguments override a case's values.
 
+    The default integrator is `IVPIntegrator`. With `RK4Integrator`, the right-hand
+    side takes one member at a time, and four substeps per `dt` are needed for an
+    error of 0.04% after 20 steps (9% with one), e.g.
+    ``model.integrator = RK4Integrator(model, substeps=4, vectorized=False)``.
+
     References
     ----------
     Nóvoa & Magri (2022). Real-time thermoacoustic data assimilation.
@@ -189,7 +193,7 @@ class Rijke(Model):
         self.meanFlow['rho'] = self.meanFlow['p'] / (self.meanFlow['R'] * self.meanFlow['T'])
         self.meanFlow['c'] = np.sqrt(self.meanFlow['gamma'] * self.meanFlow['R'] * self.meanFlow['T'])
 
-        super().__init__(dt=dt, integrator_class=IVPIntegrator, **model_dict)
+        super().__init__(dt=dt, **model_dict)
 
         # measured 1/lambda1 at this beta (reset_model derives it again for a new beta)
         self.t_lyap = self.t_lyap_from_table(self.beta, _LAM1_MEASURED, Rijke.t_lyap)
@@ -255,10 +259,8 @@ class Rijke(Model):
 
     # _______________ Rijke specific properties and methods ________________ #
     @property
-    def obs_labels(self, loc=None):
-        if loc is None:
-            loc = np.expand_dims(self.x_mic, axis=1)
-        return [f"$p'(x = {x:.2f})$" for x in loc[:, 0]]
+    def obs_labels(self):
+        return [f"$p'(x = {x:.2f})$" for x in self.x_mic]
 
     @property
     def state_labels(self):
@@ -355,7 +357,7 @@ class Rijke(Model):
         # Compute damping and heat release law
         zeta = C1 * (jpiL * L / np.pi) ** 2 + C2 * (jpiL * L / np.pi) ** .5
 
-        MF = meanFlow.copy()  # Physical properties
+        MF = meanFlow  # Physical properties (read only)
         if law == 'sqrt':
             q_dot = MF['p'] * MF['u'] * beta * (
                     np.sqrt(abs(1. / 3 + u_tau / MF['u'])) - np.sqrt(1. / 3))  # [W/m2]=[m/s3]
@@ -381,11 +383,11 @@ class Rijke(Model):
         """
 
         if y_hist is None:
-            Nt = int(self.t_CR // self.dt)
+            Nt = int(round(self.t_CR / self.dt))
             y_hist = self.get_observable_hist(loc="all", Nt=Nt)
 
         if t is None:
-            t = self.hist_t
+            t = self.hist_t[-len(y_hist):]      # the times of the plotted samples, not of the whole history
 
         (t,), t_lbl = normalized_time(reference_t, t)
         assert t is not None

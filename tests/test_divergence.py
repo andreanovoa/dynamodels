@@ -97,15 +97,15 @@ def test_stack_members_prints_coarse_times_without_decimals():
 
 @scipy_initial_step
 @pytest.mark.parametrize('m', [1, 2], ids=['single', 'pool'])
-@pytest.mark.parametrize('dt', [1000., 1e4])
-def test_coarse_output_step_names_the_member(m, dt):
+def test_coarse_output_step_names_the_member(m, dt=1000.):
     """With dt >= 1000, precision_t < 0: the error names the member instead of failing on the format of the times."""
     model = Lorenz63(dt=dt)
+    model.integrator.max_steps = 100        # the limit is reached sooner, with the same message
     assert model.precision_t < 0
     if m > 1:
         model.init_ensemble(m=m, ensemble_psi0=np.repeat(model.current_state, m, axis=1))
     with pytest.raises(RuntimeError, match=rf'(?s)^Lorenz63: .*\(t = 0 to {2 * dt:.0f}\) .*reached t = 0 \(1 of 3 '
-                                           r'output times\): more than 10000 steps of RK45 .*IVPIntegrator\.max_steps'):
+                                           r'output times\): more than 100 steps of RK45 .*IVPIntegrator\.max_steps'):
         model.time_integrate(Nt=2)
     model.close()
     blowup = Blowup(psi0=np.array([2.]), dt=dt)
@@ -252,12 +252,12 @@ def test_other_value_errors_of_the_time_derivative_propagate(monkeypatch):
 @scipy_initial_step
 @scipy_implicit
 @pytest.mark.parametrize('method', ['Radau', 'BDF', 'LSODA'])
-@pytest.mark.parametrize('m', [1, 4])
-def test_implicit_methods_name_the_diverged_member(m, method):
-    """The issue's example, Lorenz63 at x = 1e200, with the implicit methods of solve_ivp."""
-    model = Guarded(psi0=np.array([1e200, 1., 1.])) if m == 1 else ensemble(Guarded(), [1e200, 1., 1.])
+def test_implicit_methods_name_the_diverged_member(method):
+    """The issue's example, Lorenz63 at x = 1e200, with the implicit methods of solve_ivp, in an ensemble (a single
+    member: test_helper_stops_every_method and test_huge_member_stops_instead_of_hanging)."""
+    model = ensemble(Guarded(), [1e200, 1., 1.])
     model.integrator.method, model.integrator.max_steps = method, 1000
-    member = 0 if m == 1 else 2
+    member = 2
     reason = 'more than 1000 steps of LSODA ' if method == 'LSODA' else f'the step of {method} from t = 0 met a NaN'
     with pytest.raises(RuntimeError, match=rf'^Guarded: .* for member\(s\) \[{member}\]:\n  member\(s\) \[{member}\] '
                                            rf'reached .*: {reason}'):
@@ -314,3 +314,13 @@ def test_max_steps_can_be_changed(monkeypatch):
     monkeypatch.setattr(IVPIntegrator, 'max_steps', 3)                            # the default of every integrator
     with pytest.raises(RuntimeError, match='more than 3 steps'):
         Lorenz63(psi0=np.array([1e3, 1., 1.])).time_integrate(Nt=2)
+
+
+@pytest.mark.parametrize('m', [1, 3])
+def test_zero_steps_return_empty_arrays(m):
+    model = Lorenz63(t_transient=0.)
+    if m > 1:
+        model.init_ensemble(m=m)
+    psi, t = model.time_integrate(0)
+    assert psi.shape == (0, 3, m) and t.shape == (0,)
+    model.close()

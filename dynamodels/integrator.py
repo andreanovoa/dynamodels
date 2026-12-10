@@ -9,6 +9,7 @@ __all__ = [
     'ConstantIntegrator',
     'DiscreteIntegrator',
     'IVPIntegrator',
+    'RK4Integrator',
     'ivp_forecast_helper',
 ]
 
@@ -80,6 +81,17 @@ class Integrator:
         """ Close resources held by the integrator (e.g., multiprocessing pools). """
         pass
 
+    def _check_finite(self, psi0):
+        """Raise a ValueError that names the members whose initial state `psi0` (N, m) holds a NaN or an inf.
+
+        `solve_ivp` rejects such a state too, but inside the solve of one member (possibly in a worker of the pool),
+        which does not know the index of the member; `RK4Integrator` would carry the NaN silently.
+        """
+        if not np.isfinite(psi0).all():
+            bad = np.flatnonzero(~np.isfinite(psi0).all(axis=0))
+            raise ValueError(f'{_model_name(self.model)}: the initial state of member(s) {bad.tolist()} is not '
+                             'finite (NaN or inf); the integrator needs a finite initial state')
+
     def advance(self, averaged=False, **kwargs) -> tuple[np.ndarray, np.ndarray]:
         """Common entry point for all integrators; dispatches to
         `advance_single` or `advance_ensemble` based on `is_ensemble`.
@@ -98,8 +110,11 @@ class Integrator:
         psi : ndarray
             Forecasted state, excluding the initial condition.
         t : ndarray
-            Corresponding time stamps.
+            Corresponding time stamps. With ``Nt=0``, empty arrays of
+            shapes ``(0, N, m)`` and ``(0,)``.
         """
+        if kwargs.get('Nt') == 0:
+            return np.empty((0,) + self.model.current_state.shape), np.empty(0)
         if not self.is_ensemble:
             return self.advance_single(**kwargs)
         else:
@@ -229,7 +244,7 @@ class DiscreteIntegrator(Integrator):
             self.relation_integrator_output = 1.0
 
 
-    def advance_single(self, Nt: int = 100, **kwargs) -> tuple[np.ndarray, np.ndarray]:
+    def advance_single(self, Nt: int = 100, averaged: bool = False, **kwargs) -> tuple[np.ndarray, np.ndarray]:
         """Advance the model via `model.time_step`, resampled onto the
         requested output times.
 
@@ -237,9 +252,14 @@ class DiscreteIntegrator(Integrator):
         ----------
         Nt : int
             Number of *output* forecast steps (at spacing `dt_output`).
+        averaged : bool
+            If True, forwarded to ``model.time_step(Nt, averaged=True)``,
+            which integrates the ensemble mean and keeps each member's
+            deviation from it (`KS`, `KS2D`). If False, `time_step` is
+            called with `Nt` alone, so a map without `averaged` works.
         **kwargs
             Accepted for interface compatibility with `advance_ensemble`
-            (e.g. `averaged`, `alpha`) but not used here.
+            (e.g. `alpha`) but not used here.
 
         Returns
         -------
@@ -258,7 +278,7 @@ class DiscreteIntegrator(Integrator):
 
         Nt_step = int(np.ceil(Nt * self.relation_integrator_output))
 
-        psi, t = model.time_step(Nt=Nt_step)
+        psi, t = model.time_step(Nt=Nt_step, averaged=True) if averaged else model.time_step(Nt=Nt_step)
 
         # Equal lengths do not imply equal times: with dt_output != dt_integrator a short
         # request (e.g. Nt=1 at upsample=2 -> Nt_step=1) gives two arrays of the same
@@ -276,9 +296,9 @@ class DiscreteIntegrator(Integrator):
             return psi_interp[1:], t_out[1:]
 
     def advance_ensemble(self, Nt = 100, averaged = False, alpha = None):
-        """Identical to `advance_single`; `averaged` and `alpha` are
-        forwarded but unused (the discrete map is applied uniformly to
-        however many members `model.time_step` handles internally).
+        """Identical to `advance_single`: the discrete map advances however
+        many members `model.time_step` handles; `averaged` is forwarded and
+        `alpha` is unused.
         """
         return self.advance_single(Nt, averaged=averaged, alpha=alpha)
 
@@ -306,6 +326,11 @@ class IVPIntegrator(Integrator):
     with `Model.update_history` and ``reset=True``, the next forecast closes
     the pool and starts a new one. The start and the closing are logged at
     DEBUG, with the model and the integrator (see `dynamodels.set_verbose`).
+    Only the `Nphi` physical rows of the state are integrated, and the rows of
+    the estimated parameters (`est_alpha`) are carried unchanged: in
+    `solve_ivp` the constant rows would enter the error norm of the adaptive
+    step, so that the forecast of the physical state would depend on the
+    number of estimated parameters.
 
     Parameters
     ----------
@@ -343,8 +368,17 @@ class IVPIntegrator(Integrator):
         (``IVPIntegrator.max_steps = 10**5``), which changes the default of
         every integrator that has not set its own. Unlike `method`, it is a
         class attribute.
+    n_workers : int or None
+        Largest number of worker processes in the pool of an ensemble
+        forecast (default None: one per CPU core). The pool has
+        ``min(m, n_workers)`` workers, each holding a copy of the model, so a
+        large ensemble of a large model may need a smaller pool to fit in
+        memory. Set it on one integrator (``model.integrator.n_workers = 4``)
+        before the first forecast, or on the class
+        (``IVPIntegrator.n_workers = 4``) for every integrator.
     """
     max_steps = 10_000
+    n_workers = None
 
     def __init__(self, model_instance, method: str = 'RK45'):
         super().__init__(model_instance)
@@ -362,7 +396,7 @@ class IVPIntegrator(Integrator):
 
         if self._pool is None and self.model.m > 1:
             # One pool of worker processes, shared by the members
-            n_workers = min(self.model.m, mp.cpu_count())
+            n_workers = min(self.model.m, self.n_workers or mp.cpu_count())
             logger.debug('%s: starting a pool of %d worker %s for the %d ensemble members (%s).',
                          _model_name(self.model), n_workers, 'process' if n_workers == 1 else 'processes',
                          self.model.m, type(self).__name__)
@@ -401,17 +435,6 @@ class IVPIntegrator(Integrator):
         for k, v in self.__dict__.items():
             setattr(result, k, deepcopy(v, memo))
         return result
-
-    def _check_finite(self, psi0):
-        """Raise a ValueError that names the members whose initial state `psi0` (N, m) holds a NaN or an inf.
-
-        `solve_ivp` rejects such a state too, but inside the solve of one member (possibly in a worker of the pool),
-        which does not know the index of the member.
-        """
-        if not np.isfinite(psi0).all():
-            bad = np.flatnonzero(~np.isfinite(psi0).all(axis=0))
-            raise ValueError(f'{_model_name(self.model)}: the initial state of member(s) {bad.tolist()} is not '
-                             'finite (NaN or inf); solve_ivp needs a finite initial state')
 
     def advance_single(self, Nt = 100, averaged=False, alpha = None):
         """Solve the IVP for the single (non-ensemble) member.
@@ -460,7 +483,8 @@ class IVPIntegrator(Integrator):
         alpha = get_alpha()[0] if get_alpha is not None else pm.alpha0
 
         # --- IVP Logic
-        psi, reason = ivp_forecast_helper(y0=psi0[:, 0],
+        Nphi = _n_physical(pm, psi0)
+        psi, reason = ivp_forecast_helper(y0=psi0[:Nphi, 0],
                                           fun=pm.time_derivative,
                                           t=t_all,
                                           params={**alpha, **args},
@@ -469,7 +493,7 @@ class IVPIntegrator(Integrator):
                                           full_output=True)
 
         psi = _stack_members([psi], t_all, [reason], _model_name(pm), pm.precision_t)
-        return psi[1:], t_all[1:]
+        return _with_parameters(psi[1:], psi0, Nphi), t_all[1:]
 
 
     def advance_ensemble(self, Nt=100, averaged=False, alpha=None):
@@ -522,7 +546,9 @@ class IVPIntegrator(Integrator):
         self._check_finite(psi0)       # before the pool starts and before the mean of the averaged forecast
         args = pm.governing_eqns_params
 
-        # --- IVP Logic (Similar to previous Model.time_integrate) ---
+        # only the physical rows: the rows of the estimated parameters are constant, and in solve_ivp they would
+        # enter the error norm of the adaptive step and change the forecast of the physical state
+        Nphi = _n_physical(pm, psi0)
 
         if not averaged:
             # Ensemble run (using multiprocessing pool)
@@ -530,7 +556,7 @@ class IVPIntegrator(Integrator):
             # keyword arguments only (kwds), as in dynamodels 0.6.0: a serial stand-in for the pool, e.g. in the example
             # runners of biasda, calls f(**kwds)
             sol = [self.__pool.apply_async(ivp_forecast_helper,
-                                            kwds=dict(y0=psi0[:, mi].T, fun=pm.time_derivative, t=t_all,
+                                            kwds=dict(y0=psi0[:Nphi, mi], fun=pm.time_derivative, t=t_all,
                                                       params={**args, **alpha_list[mi]}, method=self.method,
                                                       max_steps=self.max_steps, full_output=True))
                     for mi in range(pm.m)]
@@ -540,10 +566,10 @@ class IVPIntegrator(Integrator):
         else:
             # Averaged forecast
             psi_mean0 = np.mean(psi0, axis=1, keepdims=True)
-            psi_deviation = psi0 - psi_mean0
+            psi_deviation = psi0[:Nphi] - psi_mean0[:Nphi]
             alpha = pm.get_alpha(psi_mean0)[0]
 
-            psi_mean, reason = ivp_forecast_helper(y0=psi_mean0[:, 0],
+            psi_mean, reason = ivp_forecast_helper(y0=psi_mean0[:Nphi, 0],
                                                    fun=pm.time_derivative,
                                                    t=t_all,
                                                    params={**alpha, **args},
@@ -557,8 +583,153 @@ class IVPIntegrator(Integrator):
 
         # Rearrange dimensions to be Nt+1 x N x m and remove initial condition
         psi = _stack_members(psi, t_all, reasons, _model_name(pm), pm.precision_t)
-        return psi[1:], t_all[1:]
+        return _with_parameters(psi[1:], psi0, Nphi), t_all[1:]
 
+
+
+class RK4Integrator(Integrator):
+    r"""Classical fourth-order Runge-Kutta with fixed steps of `model.dt`,
+    every ensemble member in one vectorized loop.
+
+    The model must define ``time_derivative(t, psi, **params)`` that accepts
+    the physical state of the ensemble, ``psi`` of shape ``(Nphi, m)``, and
+    parameters that are scalars or ``(m,)`` arrays, one value per member, and
+    that returns an ``(Nphi, m)`` array or a sequence of `Nphi` rows. Each
+    member is integrated with its own parameters (`Model.get_alpha`), and the
+    rows of the estimated parameters are carried unchanged. There is no
+    pool of worker processes and no error control: the error is set by `dt`
+    alone, the same for every member and every forecast. For `Annular` in
+    the mixed regime, with its default `dt` of 1/51200 s and amplitudes of
+    about 800 Pa, RK4 is within 3 Pa of a solution at a relative tolerance of
+    1e-12 after 0.2 s, whereas `IVPIntegrator` with RK45 at the default
+    tolerances of `solve_ivp` is off by about 300 Pa, a phase error.
+
+    Use it through the `integrator_class` of the model, e.g.
+    ``Annular(integrator_class=RK4Integrator)``, or set it after
+    construction, e.g. ``model.integrator = RK4Integrator(model, substeps=2)``.
+
+    The first forecast checks that ``time_derivative`` gives the same result
+    for the ensemble as one array as member by member, and raises a TypeError
+    if it does not; ``vectorized=False`` evaluates member by member (slower).
+    A forecast that stops being finite raises a RuntimeError that names the
+    members, as `IVPIntegrator` does.
+
+    Parameters
+    ----------
+    model_instance : Model
+        A model that defines ``time_derivative``.
+    substeps : int, default=1
+        Runge-Kutta steps within one output step `model.dt`.
+    vectorized : bool, default=True
+        Whether ``time_derivative`` accepts the ensemble as one array.
+    """
+
+    def __init__(self, model_instance, substeps: int = 1, vectorized: bool = True):
+        super().__init__(model_instance)
+        if int(substeps) < 1:
+            raise ValueError(f'substeps={substeps}: at least one step within an output step.')
+        self.substeps = int(substeps)
+        self.vectorized = bool(vectorized)
+        self._checked = False
+
+    def _rhs(self, x0, Nphi):
+        """The function ``f(t, x)`` of the physical rows `x` (Nphi, m), with the parameters of the members of `x0`."""
+        pm = self.model
+        m = x0.shape[-1]
+        get_alpha = getattr(pm, 'get_alpha', None)
+        members = get_alpha(x0) if get_alpha is not None else [dict(pm.alpha0) for _ in range(m)]
+        fixed = pm.governing_eqns_params        # scalars (e.g. Nx, law), the same for every member
+        members = [{key: val for key, val in member.items() if key not in fixed} for member in members]
+        arrays = {**{key: np.array([member[key] for member in members]) for key in members[0]}, **fixed}
+        members = [{**member, **fixed} for member in members]
+
+        def all_members(t, x):
+            return np.stack([np.broadcast_to(row, (m,)) for row in pm.time_derivative(t, x, **arrays)])
+
+        def by_member(t, x):
+            return np.stack([np.asarray(pm.time_derivative(t, x[:, j], **members[j]), dtype=float).ravel()
+                             for j in range(m)], axis=-1)
+
+        if not self.vectorized:
+            return by_member
+        if not self._checked:       # once: the array evaluation must be the member-by-member one
+            t0, x = float(pm.current_time), np.array(x0[:Nphi], dtype=float)
+            try:
+                same = np.allclose(all_members(t0, x), by_member(t0, x), rtol=1e-10, atol=0., equal_nan=True)
+            except Exception as error:      # noqa: BLE001  (any failure means: not written for arrays)
+                raise TypeError(f'{_model_name(pm)}.time_derivative does not accept the ensemble as one array '
+                                f'({error}); build the integrator with vectorized=False.') from error
+            if not same:
+                raise TypeError(f'{_model_name(pm)}.time_derivative gives another result for the ensemble as one '
+                                'array than member by member; build the integrator with vectorized=False.')
+            self._checked = True
+        return all_members
+
+    def advance_single(self, Nt=100, **kwargs):
+        """Forecast the single member `Nt` steps ahead (see `advance_ensemble`)."""
+        return self.advance_ensemble(Nt=Nt)
+
+    def advance_ensemble(self, Nt=100, averaged=False, alpha=None):
+        """Forecast every member `Nt` steps ahead.
+
+        Parameters
+        ----------
+        Nt : int
+            Number of forecast steps.
+        averaged : bool
+            If True, the ensemble mean is integrated with the parameters of the
+            mean, and each member keeps its initial deviation from the mean,
+            as in `IVPIntegrator.advance_ensemble`.
+        alpha : dict, optional
+            Accepted for interface compatibility but not used: the parameters
+            are taken from `model.get_alpha`.
+
+        Returns
+        -------
+        psi : ndarray, shape ``(Nt, N, m)``
+            Forecasted ensemble state, excluding the initial condition.
+        t : ndarray, shape ``(Nt,)``
+            Time stamps spaced by `model.dt`.
+        """
+        pm = self.model
+        psi0 = np.asarray(pm.current_state)
+        self._check_finite(psi0)
+        Nphi, dt, t0 = _n_physical(pm, psi0), pm.dt, pm.current_time
+        x0 = psi0 if not averaged else np.mean(psi0, axis=1, keepdims=True)
+        f = self._rhs(x0, Nphi)
+        h = dt / self.substeps
+        x = np.array(x0[:Nphi], dtype=float)
+        psi = np.empty((Nt,) + x.shape)
+        for n in range(Nt):
+            for s in range(self.substeps):
+                t = t0 + n * dt + s * h
+                k1 = f(t, x)
+                k2 = f(t + h / 2, x + h / 2 * k1)
+                k3 = f(t + h / 2, x + h / 2 * k2)
+                k4 = f(t + h, x + h * k3)
+                x = x + h / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+            psi[n] = x
+        if Nt and not np.isfinite(x).all():
+            bad = np.flatnonzero(~np.isfinite(x).all(axis=0)).tolist()
+            raise RuntimeError(f'{_model_name(pm)}: the forecast of member(s) {bad} is not finite (the state '
+                               'diverged); check the parameters of these members or reduce dt.')
+        if averaged:
+            psi = psi + (psi0[:Nphi] - x0[:Nphi])
+        t = np.round(t0 + np.arange(1, Nt + 1) * dt, pm.precision_t)
+        return _with_parameters(psi, psi0, Nphi), t
+
+
+def _n_physical(model, psi0):
+    """Number of physical rows of the state `psi0`: `model.Nphi`, or all the rows of a model that has no `Nphi`."""
+    return min(getattr(model, 'Nphi', psi0.shape[0]), psi0.shape[0])
+
+
+def _with_parameters(psi, psi0, Nphi):
+    """The forecast (Nt, Nphi, m) of the physical rows, followed by the rows ``psi0[Nphi:]`` of the estimated
+    parameters, which are constant."""
+    if psi0.shape[0] == Nphi:
+        return psi
+    return np.concatenate([psi, np.broadcast_to(psi0[Nphi:], (len(psi),) + psi0[Nphi:].shape)], axis=1)
 
 
 def _model_name(model):

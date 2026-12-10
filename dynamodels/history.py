@@ -73,6 +73,14 @@ class HistoryTracker:
         self.current_ti = 0  # Current time index in history
 
 
+    def __getstate__(self):
+        """Pickle and deep-copy only the filled part of the buffer: the empty slots (at least
+        `initial_capacity`, e.g. 164 MB for a KS2D ensemble of 20 members) are allocated again on demand."""
+        state = self.__dict__.copy()
+        if '_hist' in state:
+            state['_hist'], state['_hist_t'] = self.hist.copy(), self.hist_t.copy()
+        return state
+
     def _reset_history(self, new_history, t_reset=None):
         """Resets the history arrays to the provided new_history and t_reset.
 
@@ -91,10 +99,10 @@ class HistoryTracker:
         Nt = max(new_history.shape[0], self._initial_capacity)
 
         # Initialize the history arrays
-        # Preserve dtype: complex-state models (e.g. KS Fourier modes) must not
-        # be truncated to their real part.
+        # At least float: an integer psi0 would round every later state; complex states (e.g. KS Fourier modes)
+        # stay complex, so they are not truncated to their real part.
         self._hist = np.empty((Nt, new_history.shape[1], new_history.shape[2]),
-                              dtype=new_history.dtype)
+                              dtype=np.result_type(new_history.dtype, float))
         self._hist_t = np.empty((Nt,))
         # Store the reset history
 
@@ -190,14 +198,8 @@ class HistoryTracker:
             self.current_ti = t1
 
 
-    def _increase_hist_size(self, Nt=None):
-        """
-        With this I avoid np.concatenate every time I want to add new data to history.
-        """
-
-        if Nt is None:
-            Nt = self._initial_capacity
-
+    def _increase_hist_size(self, Nt):
+        """Grow the buffer by `Nt` slots in one allocation, instead of a concatenate on every append."""
         new_capacity = self.capacity + Nt
 
         # Create new, larger arrays
