@@ -107,7 +107,7 @@ parameter, e.g. a Lyapunov time, derives them again in `reset_derived`.
 Because every model shares this interface, code written against one — a
 forecast loop, a plotting routine, a Lyapunov-exponent estimator — runs
 unchanged against any other. The sibling package
-[`ntsa`](https://andreanovoa.github.io/ntsa/) is built entirely on this
+[`ntsa`](https://novoa-lab.imperial.ac.uk/docs/ntsa/) is built entirely on this
 duck-typed protocol; see [Analysing a model](analysis.md).
 
 ## Next

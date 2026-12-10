@@ -3,7 +3,7 @@
 `dynamodels` only integrates equations and tracks history; characterizing the
 resulting signal — is it periodic, quasiperiodic, or chaotic? what is its
 leading Lyapunov exponent? — is the job of the sibling package
-[`ntsa`](https://andreanovoa.github.io/ntsa/), which works on any model that
+[`ntsa`](https://novoa-lab.imperial.ac.uk/docs/ntsa/), which works on any model that
 follows the `dynamodels` protocol (`time_integrate`, `hist`, `t_CR`,
 `t_transient`): every model on this site qualifies without modification.
 
@@ -41,6 +41,6 @@ the broadband-looking time series.
 `lyapunov_spectrum` directly, and its `DataSeries` class runs the same
 diagnostics on a signal that was never produced by a `dynamodels` model — a
 recorded experiment, for instance. See the
-[`ntsa` documentation](https://andreanovoa.github.io/ntsa/) for the full API
+[`ntsa` documentation](https://novoa-lab.imperial.ac.uk/docs/ntsa/) for the full API
 and theory notes on delay embeddings, regime classification, and Lyapunov
 spectra.

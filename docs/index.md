@@ -30,11 +30,11 @@ The package itself depends only on numpy, scipy, matplotlib and typeguard.
   [`HistoryTracker`](api/history.md), [`utils`](api/utils.md).
 - Learn more — [Tutorials on thermoacoustics](tutorials.md), the Rijke tube and annular
   combustor notebooks; [Characterizing a model](analysis.md), nonlinear time-series diagnostics
-  with [`ntsa`](https://andreanovoa.github.io/ntsa/), the sibling package built on this one.
+  with [`ntsa`](https://novoa-lab.imperial.ac.uk/docs/ntsa/), the sibling package built on this one.
 
 ## Ecosystem
 
-- [`ntsa`](https://andreanovoa.github.io/ntsa/) — nonlinear time-series analysis
+- [`ntsa`](https://novoa-lab.imperial.ac.uk/docs/ntsa/) — nonlinear time-series analysis
   (Lyapunov exponents, delay embeddings, regime classification, bifurcation sweeps)
   for any model that follows the `dynamodels` protocol.
 - [romda](https://andreanovoa.github.io/romda/) — bias-aware

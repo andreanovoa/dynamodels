@@ -2,7 +2,7 @@
 
 [![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.21843588-blue.svg)](https://doi.org/10.5281/zenodo.21843588)
 [![PyPI](https://img.shields.io/pypi/v/dynamodels)](https://pypi.org/project/dynamodels/)
-[![Docs](https://img.shields.io/badge/docs-latest-blue)](https://andreanovoa.github.io/dynamodels/)
+[![Docs](https://img.shields.io/badge/docs-latest-blue)](https://novoa-lab.imperial.ac.uk/docs/dynamodels/)
 
 Dynamical-system models with pre-allocated history tracking and pluggable time
 integrators — the modelling core split out of
@@ -42,7 +42,7 @@ modules carry measured dominant-Lyapunov tables (module-level `_LAM1_MEASURED`;
 ## Ecosystem
 
 - [`ntsa`](https://github.com/andreanovoa/ntsa) — nonlinear time-series analysis
-  for any dynamodels-style model ([docs](https://andreanovoa.github.io/ntsa/)).
+  for any dynamodels-style model ([docs](https://novoa-lab.imperial.ac.uk/docs/ntsa/)).
 - [romda](https://github.com/andreanovoa/romda) — bias-aware
   ensemble data assimilation built on top.
 
