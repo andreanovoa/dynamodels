@@ -1,6 +1,5 @@
 import numpy as np
 
-from ..integrator import IVPIntegrator
 from ..model import Model
 
 
@@ -45,7 +44,7 @@ class Kuznetsov(Model):
         psi0 = model_dict.pop('psi0', np.array([0.1, 0., 0.]))
         dt = model_dict.pop('dt', 0.01)
 
-        super().__init__(psi0=psi0, dt=dt, integrator_class=IVPIntegrator, **model_dict)
+        super().__init__(psi0=psi0, dt=dt, **model_dict)
 
         self.alpha_labels = dict(lam='$\\lambda$', omega0='$\\omega_0$', mu='$\\mu$')
 

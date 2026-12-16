@@ -57,17 +57,42 @@ def test_mean_std_text_rounds_to_the_spread():
 
 def test_state_distribution_caps_the_state_panels():
     """A long state shows its first eight variables, and says so; the parameters keep their panels."""
-    import matplotlib
-    matplotlib.use('Agg')
     import matplotlib.pyplot as plt
 
     from dynamodels.model import plot_state_distribution
     from dynamodels.physical import Rijke
 
     model = Rijke()
+    model.t_transient = 0.
     model.init_ensemble(m=6, std_phi=0.2, std_alpha=dict(beta=(3., 4.)))
     plot_state_distribution(model)
     fig = plt.gcf()
     assert sum(ax.axison for ax in fig.axes) == 8 + 1
     assert 'first 8 of' in fig.get_suptitle()
+    plt.close('all')
+
+
+def test_rijke_spatiotemporal_time_axis_spans_the_plotted_samples():
+    import matplotlib.pyplot as plt
+
+    from dynamodels.physical import Rijke
+
+    model = Rijke()
+    model.update_history(*model.time_integrate(3 * int(round(model.t_CR / model.dt))))
+    model.visualize_spatiotemporal_hist()
+    fig = plt.gcf()
+    t0, t1 = fig.axes[0].images[0].get_extent()[:2]
+    assert np.isclose(t1 - t0, model.t_CR - model.dt) and np.isclose(t1, model.current_time)
+    plt.close(fig)
+
+
+def test_history_plots_accept_a_history_shorter_than_the_zoom():
+    import matplotlib.pyplot as plt
+
+    from dynamodels.physical import Lorenz63
+
+    model = Lorenz63()
+    model.update_history(*model.time_integrate(5))      # 6 samples, fewer than t_CR / dt
+    model.visualize_state_hist()
+    model.visualize_observable_hist()
     plt.close('all')

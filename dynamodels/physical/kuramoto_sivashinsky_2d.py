@@ -9,7 +9,7 @@ from ..utils import _is_method
 # Values not listed fall back to the class defaults (32x32 grid, dt = 0.01).
 CASES = {
     'periodic': {'nu1': 0.5, 'nu2': 0.2, 'dt': 0.01},
-    'travelling': {'nu1': 0.5, 'nu2': 0.35},
+    'travelling': {'nu1': 0.5, 'nu2': 0.35, 'dt': 0.1},     # dt of the qlROM-DA study (qlroms ks2d config)
     'quasi-periodic': {'nu1': 0.5, 'nu2': 0.1},
     'chaotic': {'nu1': 0.1, 'nu2': 0.1, 'Nx': 64, 'Ny': 64,
                 't_transient': 40., 't_CR': 4.},

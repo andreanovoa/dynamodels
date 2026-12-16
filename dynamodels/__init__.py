@@ -21,7 +21,7 @@ logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 from . import physical  # noqa: E402
 from .history import HistoryTracker  # noqa: E402
-from .integrator import ConstantIntegrator, DiscreteIntegrator, Integrator, IVPIntegrator  # noqa: E402
+from .integrator import ConstantIntegrator, DiscreteIntegrator, Integrator, IVPIntegrator, RK4Integrator  # noqa: E402
 from .model import Model  # noqa: E402
 from .verbose import set_verbose  # noqa: E402
 
@@ -32,6 +32,7 @@ __all__ = [
     "HistoryTracker",
     "Integrator",
     "IVPIntegrator",
+    "RK4Integrator",
     "DiscreteIntegrator",
     "ConstantIntegrator",
     "physical",

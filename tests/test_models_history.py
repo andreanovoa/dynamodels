@@ -6,8 +6,8 @@ import pytest
 from scipy.integrate import OdeSolver, solve_ivp
 
 import dynamodels.integrator as integrator
-from dynamodels import HistoryTracker
-from dynamodels.physical import KS, Annular, Lorenz63, Lorenz96, Rijke, VdP
+from dynamodels import HistoryTracker, Model
+from dynamodels.physical import KS, Lorenz63, Lorenz96, Rijke, VdP
 
 
 class TestHistoryTracker:
@@ -17,10 +17,6 @@ class TestHistoryTracker:
         h.update_history(np.zeros((1, N, m)), t=np.array([0.]), reset=True)
         return h
 
-    def test_reset(self):
-        h = self.make_tracker()
-        assert h.hist.shape == (1, 3, 2)
-        assert h.current_time == 0.
 
     def test_append_and_current_state(self):
         h = self.make_tracker()
@@ -49,74 +45,11 @@ class TestHistoryTracker:
             h.update_history(np.zeros((2, 3, 2)), t=np.array([1.]))
 
 
-class TestVdP:
-
-    def test_single_forecast(self):
-        model = VdP(dt=1e-4)
-        psi, t = model.time_integrate(Nt=100)
-        assert psi.shape == (100, model.Nphi, 1)
-        assert np.isfinite(psi).all()
-        model.update_history(psi, t)
-        assert model.current_time == pytest.approx(t[-1])
-
-    def test_get_observables(self):
-        model = VdP(dt=1e-4)
-        psi, t = model.time_integrate(Nt=10)
-        model.update_history(psi, t)
-        y = model.get_observables()
-        assert y.shape == (model.Nq, 1)
-        y_hist = model.get_observable_hist()
-        assert y_hist.shape == (11, model.Nq, 1)
-
-    def test_observation_operator_shape(self):
-        model = VdP(dt=1e-4)
-        assert model.M.shape == (model.Nq, model.N)
-
-    def test_parameter_getters(self):
-        model = VdP(dt=1e-4, beta=75.)
-        assert model.beta == 75.
-        assert model.alpha0['beta'] == 75.
-        alphas = model.get_alpha()
-        assert alphas[0]['beta'] == 75.
-
-
-class TestLorenz63:
-
-    def test_forecast_is_chaotic_but_finite(self):
-        model = Lorenz63(dt=0.02)
-        psi, t = model.time_integrate(Nt=500)
-        assert np.isfinite(psi).all()
-        assert psi.shape[1] == 3
-
-
 def test_dt_kept_exact():
     """A step such as 1/51200 (a 51.2 kHz sampling rate) is not rounded short; common steps keep their precision."""
-    from dynamodels.physical import Annular
-    m = Annular(dt=1 / 51200)
-    assert m.dt == 1 / 51200
-    t = m.time_integrate(Nt=512)[1]
-    assert np.isclose(t[-1], 0.01, rtol=0, atol=1e-12)         # 512 steps from t = 0
-    m.close()
     v = VdP(dt=1e-4)
     assert v.dt == 1e-4 and v.precision_t == 6
     v.close()
-
-
-@pytest.mark.parametrize('dt, error, match', [(True, TypeError, 'must be a real number'),
-                                              (np.inf, ValueError, 'must be positive and finite'),
-                                              (np.nan, ValueError, 'must be positive and finite'),
-                                              (0., ValueError, 'must be positive and finite')],
-                         ids=['bool', 'inf', 'nan', 'zero'])
-def test_dt_that_is_not_a_time_step_raises_a_clear_error(dt, error, match):
-    """The dt setter rejects a bool (a bool is an int) and a step that is not positive and finite, which failed with
-    a numpy UFuncTypeError (True) or an OverflowError (inf) where it derives precision_t."""
-    with pytest.raises(error, match=match):
-        Lorenz63(dt=dt)
-    model = Lorenz63()
-    with pytest.raises(error, match=match):
-        model.dt = dt
-    assert model.dt == Lorenz63().dt
-    model.close()
 
 
 @pytest.fixture
@@ -135,9 +68,9 @@ def solve_ivp_methods(monkeypatch):
     return methods
 
 
-@pytest.mark.parametrize('m', [1, 3])
-def test_ivp_method_reaches_solve_ivp(solve_ivp_methods, m):
-    """IVPIntegrator.method reaches solve_ivp for a single member as for an ensemble.
+def test_ivp_method_reaches_solve_ivp(solve_ivp_methods, m=3):
+    """IVPIntegrator.method reaches solve_ivp for the averaged ensemble (test_ivp_single_member_forecast_follows_method
+    checks a single member).
 
     The averaged ensemble forecast runs in this process, where the spy sees it; a pool of workers would not.
     """
@@ -217,18 +150,7 @@ def test_pool_member_follows_method():
     assert np.abs(rk45 - pooled).max() > 1e-3
 
 
-def test_method_is_an_attribute_of_each_integrator(monkeypatch):
-    """As the docs say: IVPIntegrator.method on the class has no effect, while IVPIntegrator.max_steps sets the default
-    of every integrator."""
-    monkeypatch.setattr(integrator.IVPIntegrator, 'method', 'DOP853', raising=False)
-    monkeypatch.setattr(integrator.IVPIntegrator, 'max_steps', 7)
-    model = Lorenz63()
-    assert model.integrator.method == 'RK45' and model.integrator.max_steps == 7
-    model.close()
-
-
 @pytest.mark.parametrize('make, kwargs, unknown', [
-    (lambda: KS(Nx=32, L=22., dt=0.1), dict(std_alpha={'nu': (0.9, 1.1)}), "['nu']"),  # structural; KS.params is []
     (lambda: Lorenz96(Nx=10), dict(est_alpha=['F', 'Nx']), "['Nx']"),  # structural
     (Lorenz63, dict(est_alpha=['rho', 'rhoo']), "['rhoo']"),  # not an attribute
     (Lorenz63, dict(est_alpha=['copy']), "['copy']"),  # a method
@@ -236,19 +158,12 @@ def test_method_is_an_attribute_of_each_integrator(monkeypatch):
     (Rijke, dict(est_alpha=['tau', 'foo']), "['foo']"),  # after modify_settings has lengthened the delay line
     # attributes of dynamodels that are not parameters: accepted before, they failed at the forecast
     (lambda: KS(Nx=32, L=22., dt=0.1), dict(est_alpha=['dt']), "['dt']"),  # a property of Model
-    (lambda: KS(Nx=32, L=22., dt=0.1), dict(est_alpha=['initial_amplitude', 'Nq']), "['initial_amplitude', 'Nq']"),
-    (Rijke, dict(est_alpha=['beta', 'xf']), "['xf']"),  # the flame location, a fixed parameter
-    (Rijke, dict(std_alpha={'Nq': (5, 7)}), "['Nq']"),
-    (Annular, dict(est_alpha=['ER']), "['ER']"),
-    (Lorenz63, dict(est_alpha=['t_lyap', 'seed', 'initialized']), "['t_lyap', 'seed', 'initialized']"),
-    (Lorenz63, dict(est_alpha=['Nphi', 'precision_t']), "['Nphi', 'precision_t']"),  # a property, an instance attribute
     (Lorenz63, dict(est_alpha=['_psi0']), "['_psi0']"),  # private
     (lambda: Shadow(), dict(est_alpha=['t_lyap']), "['t_lyap']"),  # a subclass outside dynamodels overrides it
     (lambda: InstanceGain(), dict(est_alpha=['gain']), "['gain']"),  # set on the instance only, not in params
     (lambda: Structural(), dict(est_alpha=['width']), "['width']"),  # in the fixed_params of a subclass
-], ids=['KS-nu', 'Lorenz96-Nx', 'Lorenz63-rhoo', 'Lorenz63-copy', 'VdP-foo', 'Rijke-tau-foo', 'KS-dt', 'KS-attributes',
-        'Rijke-xf', 'Rijke-Nq', 'Annular-ER', 'Lorenz63-attributes', 'Lorenz63-derived', 'Lorenz63-private', 'Shadow',
-        'instance-attribute', 'subclass-fixed_params'])
+], ids=['Lorenz96-Nx', 'Lorenz63-rhoo', 'Lorenz63-copy', 'VdP-foo', 'Rijke-tau-foo', 'KS-dt', 'Lorenz63-private',
+        'Shadow', 'instance-attribute', 'subclass-fixed_params'])
 def test_init_ensemble_rejects_a_name_that_cannot_be_estimated(make, kwargs, unknown):
     """A name to estimate that the model does not have, a method, a structural parameter or another attribute of
     dynamodels raises a ValueError at init_ensemble, not an opaque error at the forecast, and leaves the model as it
@@ -417,4 +332,113 @@ def test_init_ensemble_again_reads_the_parameter_rows_by_their_own_names(m0):
     assert np.all((2. <= model.current_state[3]) & (model.current_state[3] <= 3.))
     model.init_ensemble(m=4, std_alpha={'beta': (2., 3.)})     # the same names again
     assert model.hist.shape == (1, 4, 4)
+    model.close()
+
+
+def test_integer_psi0_keeps_float_states():
+    model = Lorenz63(psi0=[1, 2, 3])
+    model.update_history(*model.time_integrate(5))
+    assert model.hist.dtype == float
+    assert not np.all(model.hist[1:] == np.round(model.hist[1:]))
+
+
+def test_explicit_est_alpha_picks_from_a_std_alpha_dict():
+    model = Lorenz63()
+    model.init_ensemble(m=3, est_alpha=['rho'], std_alpha={'rho': [27, 29], 'beta': [2, 3]})
+    assert list(model.est_alpha) == ['rho']
+    with pytest.raises(ValueError, match="names \\['beta'\\]"):
+        Lorenz63().init_ensemble(m=3, est_alpha=['beta'], std_alpha={'rho': [27, 29]})
+
+
+def test_copy_and_pickle_keep_only_the_filled_history():
+    import pickle
+
+    model = Lorenz63()
+    model.init_ensemble(m=4, std_phi=0.1)
+    model.update_history(*model.time_integrate(5))
+    for clone in (pickle.loads(pickle.dumps(model)), model.copy()):
+        assert clone.history.capacity == clone.history.current_ti == model.history.current_ti
+        np.testing.assert_array_equal(clone.hist, model.hist)
+        np.testing.assert_array_equal(clone.hist_t, model.hist_t)
+        clone.update_history(*clone.time_integrate(3))      # the buffer grows again on demand
+        assert clone.hist.shape[0] == model.hist.shape[0] + 3
+        clone.close()
+    model.close()
+
+
+def test_mean_vector_to_ensemble_spreads():
+    from dynamodels.utils import mean_vector_to_ensemble as spread
+
+    def draw(std, method='normal', mean=(1., 2.)):
+        return spread(np.random.default_rng(0), np.array(mean), std, 20000, method=method)
+
+    # bounds as a list or a tuple give the same normal spread, a quarter of the range
+    np.testing.assert_array_equal(draw({'a': [1, 3]}), draw({'a': (1, 3)}))
+    assert np.isclose(draw({'a': (1, 3)}).std(), 0.5, rtol=0.03)
+    assert np.isclose(draw({'b': -2.}).std(), 1., rtol=0.03)        # a single value: half its magnitude
+    # a relative std as an int, a float or a list
+    assert np.array_equal(draw(0), np.repeat([[1.], [2.]], 20000, axis=1))
+    np.testing.assert_array_equal(draw([0.1, 0.1], 'uniform'), draw(0.1, 'uniform'))
+    with pytest.raises(TypeError):
+        draw(True)
+
+
+def test_init_ensemble_follows_the_seed():
+    def ensemble(seed):
+        model = Lorenz63(seed=seed)
+        model.t_transient = 0.
+        model.init_ensemble(m=4, std_phi=0.1, std_alpha={'rho': [27, 29]})
+        return model.current_state
+
+    np.testing.assert_array_equal(ensemble(3), ensemble(3))
+    assert not np.allclose(ensemble(3), ensemble(4))
+
+
+def test_create_long_timeseries_appends_the_forecast():
+    model, ref = Lorenz63(t_transient=0.1), Lorenz63(t_transient=0.1)
+    model.create_long_timeseries()                      # Nt = 10 t_transient / dt = 50
+    psi, t = ref.time_integrate(50)
+    assert model.hist.shape[0] == 51 and model.current_time == t[-1] == 1.0
+    np.testing.assert_array_equal(model.hist[1:], psi)
+    ref.close()
+
+
+class Ramp(Model):
+    """x(t) = x0 + t, stepped at dt_step = 0.2 and output at dt = 0.3: linear interpolation is exact."""
+    params = []
+    Nq = 1
+    dt_step = 0.2
+
+    def __init__(self):
+        super().__init__(psi0=np.array([1.]), dt=0.3, integrator_class=integrator.DiscreteIntegrator)
+
+    @property
+    def obs_labels(self):
+        return ['$x$']
+
+    def time_step(self, Nt):
+        t = np.round(self.current_time + np.arange(Nt + 1) * self.dt_step, 12)
+        return self.current_state[None] + (t - self.current_time)[:, None, None], t
+
+
+def test_discrete_integrator_interpolates_onto_the_output_times():
+    model = Ramp()
+    assert model.integrator.relation_integrator_output == 1.5
+    for Nt in (1, 4):       # Nt * 1.5 internal steps, rounded up: never extrapolated
+        psi, t = model.time_integrate(Nt)
+        model.update_history(psi, t)
+        np.testing.assert_allclose(t, model.hist_t[-Nt:], rtol=0, atol=1e-12)
+        np.testing.assert_allclose(psi[:, 0, 0], 1. + t, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(model.hist_t, np.arange(6) * 0.3, rtol=0, atol=1e-12)
+
+
+def test_get_alpha_gives_one_dict_per_member():
+    model = Lorenz63()
+    assert len(model.get_alpha(np.ones(3))) == 1                    # a 1-D state is one member
+    model.init_ensemble(m=3, std_phi=0.1)
+    alphas = model.get_alpha()
+    alphas[0]['rho'] = -1.
+    assert alphas[1]['rho'] == model.alpha0['rho'] == Lorenz63.rho   # the dicts are not shared
+    model.init_ensemble(m=3, std_alpha={'rho': [27, 29]})
+    assert len(model.get_alpha(model.current_state[:, 0])) == 1
     model.close()

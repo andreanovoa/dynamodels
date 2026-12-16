@@ -2,7 +2,6 @@
 
 import numpy as np
 
-from ..integrator import IVPIntegrator
 from ..model import Model
 
 # Named regimes from the class docstring's (nu, c2beta) examples.
@@ -74,6 +73,13 @@ class Annular(Model):
     decays to the origin rather than self-oscillating; use a `case` or set
     `nu`/`c2beta` explicitly for a self-sustained oscillation.
 
+    The time step is the sampling interval of the microphones of Indlekofer
+    et al. (2022), ``dt = 1/51200`` s, kept exact. The model is integrated by
+    `IVPIntegrator` (RK45, adaptive) unless ``integrator_class`` says
+    otherwise: ``Annular(integrator_class=RK4Integrator)`` integrates every
+    member with fixed steps of `dt` in one vectorized loop, as in Nóvoa et al.
+    (2024), with an error that does not depend on the member or the forecast.
+
     References
     ----------
     Nóvoa, Noiray, Dawson & Magri (2024). A real-time digital twin of azimuthal
@@ -130,7 +136,7 @@ class Annular(Model):
 
             psi0 = np.array(psi0)  # initialise \eta_a, \dot{\eta_a}, \eta_b, \dot{\eta_b}
 
-        super().__init__(psi0=psi0, dt=dt, integrator_class=IVPIntegrator, **model_dict)
+        super().__init__(psi0=psi0, dt=dt, **model_dict)
 
         self.alpha_labels = dict(omega='$\\omega$', nu='$\\nu$', c2beta='$c_2\\beta $', kappa='$\\kappa$',
                                  epsilon='$\\epsilon$', theta_b='$\\Theta_\\beta$', theta_e='$\\Theta_\\epsilon$')
@@ -141,13 +147,9 @@ class Annular(Model):
 
     # _______________  Specific properties and methods ________________ #
     @property
-    def obs_labels(self, loc=None, measure_modes=False):
-        if measure_modes:
-            return ["$\\eta_1$", '$\\eta_2$']
-        else:
-            if loc is None:
-                loc = self.theta_mic
-            return [f"$p(\\theta={int(np.round(np.degrees(th)))}^\\circ)$" for th in np.array(loc)]
+    def obs_labels(self):
+        return [f"$p(\\theta={int(np.round(np.degrees(th)))}^\\circ)$" for th in self.theta_mic]
+
     @property
     def state_labels(self):
         return  ['$\\eta_{a}$', '$\\dot{\\eta}_{a}$', '$\\eta_{b}$', '$\\dot{\\eta}_{b}$']
@@ -168,8 +170,8 @@ class Annular(Model):
         if loc is None:
             loc = self.theta_mic
 
-        if measure_modes:
-            return self.hist[-Nt:, [0, 2], :]
+        if measure_modes:       # as the pressures: (2, m) for one step, (Nt, 2, m) for more
+            return self.hist[-1, [0, 2], :] if Nt == 1 else self.hist[-Nt:, [0, 2], :]
         else:
             eta1, eta2 = self.hist[-Nt:, 0, :], self.hist[-Nt:, 2, :]
             if max(loc) > 2 * np.pi:

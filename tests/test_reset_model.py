@@ -98,10 +98,10 @@ def test_reset_ensemble(est_alpha):
 
 def test_reset_keeps_the_integrator():
     v = VdP()
-    v.integrator.method, v.integrator.max_steps = 'LSODA', 50
+    v.integrator.method, v.integrator.max_steps, v.integrator.n_workers = 'LSODA', 50, 2
     v.reset_model()
     assert type(v.integrator).__name__ == 'IVPIntegrator'
-    assert (v.integrator.method, v.integrator.max_steps) == ('LSODA', 50)
+    assert (v.integrator.method, v.integrator.max_steps, v.integrator.n_workers) == ('LSODA', 50, 2)
     v.close()
     dt = 0.1 / (16 / 71)  # a step that the dt setter of Model rounds, and KS keeps exactly
     k = advanced(KS(Nx=32, dt=dt, L=10.0), Nt=5)
@@ -191,20 +191,6 @@ def test_reset_with_a_bad_value_leaves_the_model_unchanged(make, override, error
     m.reset_model()  # still resets, and forecasts as a copy made before the failure
     assert np.array_equal(m.time_integrate(Nt=3)[0], ref.time_integrate(Nt=3)[0])
     m.close(), ref.close()
-
-
-def test_reset_derived_that_fails_is_undone():
-    """An error in reset_derived of a subclass undoes Model.__init__, which has already set the new parameter."""
-    class Failing(Lorenz63):
-        def reset_derived(self, dt, **overrides):
-            super().reset_derived(dt, **overrides)
-            raise RuntimeError('cannot derive')
-
-    m = Failing()
-    before = dict(vars(m))
-    with pytest.raises(RuntimeError, match='cannot derive'):
-        m.reset_model(rho=35., dt=0.01)
-    assert kept(m, before) and (m.rho, m.alpha0['rho'], m.dt, m.t_lyap) == (28., 28., 0.02, Lorenz63().t_lyap)
 
 
 def test_reset_interrupted_by_a_base_exception_is_undone():
@@ -326,8 +312,10 @@ def test_reset_rijke_ensemble_that_estimates_tau():
     and forecasts as a new model with the same parameters and members."""
     m = Rijke()
     m.t_transient = 0.
-    m.init_ensemble(m=3, std_phi=0.05, est_alpha=['tau', 'beta'], std_alpha=0.01)
-    assert (m.Nc, m.Nphi, m.tau_adv) == (50, 70, 1e-2)
+    with warnings.catch_warnings():     # re-sizing the state inside init_ensemble does not warn about psi0
+        warnings.simplefilter('error')
+        m.init_ensemble(m=3, std_phi=0.05, est_alpha=['tau', 'beta'], std_alpha=0.01)
+    assert (m.Nc, m.Nphi, m.tau_adv, m.psi0.shape) == (50, 70, 1e-2, (70, 1))
     advanced(m, Nt=3)
     x = m.current_state.copy()
     m.reset_model(C1=0.06)

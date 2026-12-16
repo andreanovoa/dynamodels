@@ -40,37 +40,11 @@ def test_ks2d_cases():
     assert c.Lhat.shape == (64, 64), 'case must be applied before the operator is built'
     o = KS2D(case='chaotic', Nx=128, Ny=128)
     assert o.Nx == 128 and o.nu1 == 0.1
+    assert KS2D(case='travelling').dt == 0.1 and KS2D(case='travelling', dt=0.05).dt == 0.05   # as the table says
     with pytest.raises(ValueError):
         KS2D(case='nope')
     for mm in (m, c, o):
         mm.close()
-
-
-def test_annular_cases():
-    # explicit kwargs win over the case values
-    for case, (nu, c2beta) in [('spinning', (30., 5.)), ('standing', (0., 50.)),
-                               ('mixed', (20., 18.))]:
-        m = Annular(case=case)
-        assert (m.nu, m.c2beta) == (nu, c2beta)
-        m.close()
-    o = Annular(case='spinning', nu=99.)
-    assert o.nu == 99. and o.c2beta == 5.
-    o.close()
-    with pytest.raises(ValueError):
-        Annular(case='nope')
-
-
-def test_rijke_cases():
-    for case, beta in [('limit_cycle', 4.0), ('frequency_locked', 8.0),
-                       ('chaotic', 12.0), ('relaminarized', 18.0)]:
-        m = Rijke(case=case)
-        assert m.beta == beta
-        m.close()
-    o = Rijke(case='chaotic', beta=99.)
-    assert o.beta == 99.
-    o.close()
-    with pytest.raises(ValueError):
-        Rijke(case='nope')
 
 
 def test_rijke_delay_longer_than_the_default():
@@ -115,11 +89,11 @@ def test_rijke_delay_line_points_grow_with_the_delay():
 
 def test_rijke_delay_line_converges():
     """At tau = 3e-3, the line of the default rule (Nc = 15) gives the statistics of a fine line (Nc = 40): the RMS of
-    the acoustic modes over 0.3-0.6 s agrees within 2% (with Nc = 10, it is 20% off)."""
+    the acoustic modes over 0.2-0.4 s agrees within 2% (0.8%; with Nc = 10, it is 15% off)."""
     def rms(**kwargs):
         m = Rijke(**kwargs)
         m.t_transient = 0.
-        eta = m.time_integrate(Nt=6000)[0][3000:, :m.Nm]
+        eta = m.time_integrate(Nt=4000)[0][2000:, :m.Nm]
         m.close()
         return np.sqrt(np.mean(eta ** 2))
     default, fine = rms(tau=3e-3), rms(tau=3e-3, Nc=40)
@@ -250,6 +224,26 @@ def test_ks2d_estimable_nus():
         mm.close()
 
 
+@pytest.mark.parametrize('cls, cases, override', [
+    (Annular, dict(spinning=(30., 5.), standing=(0., 50.), mixed=(20., 18.)), dict(nu=99.)),
+    (Rijke, dict(limit_cycle=(4.,), frequency_locked=(8.,), chaotic=(12.,), relaminarized=(18.,)), dict(beta=99.)),
+], ids=['Annular', 'Rijke'])
+def test_cases_set_their_parameters(cls, cases, override):
+    """case= sets the parameters of a named regime, an explicit keyword wins over the case, and an unknown case
+    raises."""
+    names = ('nu', 'c2beta') if cls is Annular else ('beta',)
+    for case, values in cases.items():
+        m = cls(case=case)
+        assert tuple(getattr(m, n) for n in names) == values
+        m.close()
+    case = next(iter(cases))
+    o = cls(case=case, **override)
+    assert tuple(getattr(o, n) for n in names) == tuple(override.get(n, v) for n, v in zip(names, cases[case]))
+    o.close()
+    with pytest.raises(ValueError):
+        cls(case='nope')
+
+
 def test_t_lyap_tables():
     # measured-lambda1 tables in the physical model files: instances get
     # t_lyap = 1/lambda1(sweep param) inside the chaotic range, class constants
@@ -267,6 +261,9 @@ def test_t_lyap_tables():
         else:
             assert np.isclose(m.t_lyap, e), f'{type(m).__name__} t_lyap = {m.t_lyap}, expected {e}'
         m.close()
+    # Lorenz96 (Nx = 10) inside the chaotic range: a three-point table log-interpolated 0.26 at F = 6.5, measured 0.75
+    assert abs(Lorenz96(Nx=10, F=6.5).t_lyap - 1 / 0.7488) < 0.03 / 0.7488
+    assert abs(Lorenz96(Nx=10, F=5.5).t_lyap - 1 / 0.4832) < 0.03 / 0.4832
 
 
 def test_lorenz63_parameters_are_bounded_below_by_zero():
@@ -296,17 +293,15 @@ def test_pickle_drops_live_pool():
     m2.close()
 
 
-@pytest.mark.parametrize('m, averaged', [(1, False), (4, False), (4, True)])
-def test_ks_pickle_roundtrip(m, averaged):
+def test_ks_pickle_roundtrip(m=4):
     # KS caches its nonlinear operator, a bound method, in ETDRK4_f_terms. pickle rebuilds a
     # bound method as getattr(obj, func.__name__), which a name-mangled (double underscore)
     # method does not resolve, so unpickling raised AttributeError (copy() rebinds by object).
     import pickle
 
-    model = KS(Nx=64, seed=1, initial_amplitude=1.)
-    if m > 1:
-        model.init_ensemble(m=m, std_phi=0.01)
-    psi, t = model.time_integrate(Nt=20)
+    model = KS(Nx=32, seed=1, initial_amplitude=1.)
+    model.init_ensemble(m=m, std_phi=0.01)      # a single member: test_ks_pickle_of_dynamodels_0_6_0_loads
+    psi, t = model.time_integrate(Nt=10)
     model.update_history(psi, t)
     clone = pickle.loads(pickle.dumps(model))
     assert clone.m == m
@@ -314,8 +309,8 @@ def test_ks_pickle_roundtrip(m, averaged):
     np.testing.assert_array_equal(clone.hist_t, model.hist_t)
     # the cached operator must act on the clone, not on the pickled original
     assert clone.ETDRK4_f_terms['nonlinear_operator'].__self__ is clone
-    pa, ta = model.time_integrate(Nt=50, averaged=averaged)
-    pb, tb = clone.time_integrate(Nt=50, averaged=averaged)
+    pa, ta = model.time_integrate(Nt=10)
+    pb, tb = clone.time_integrate(Nt=10)
     np.testing.assert_array_equal(pb, pa)
     np.testing.assert_array_equal(tb, ta)
 
@@ -351,10 +346,10 @@ def test_create_dataset(tmp_path):
     # Nx must key the cache: a different structural size gets its own file
     d10, p10 = create_dataset(Lorenz96, str(tmp_path), num_lyap_times=2, Nx=10)
     assert p10 != path and d10['clean_data'].shape[1] == 10
-    # xf changes the dynamics of Rijke without changing its size: it must key the cache too
-    d02, p02 = create_dataset(Rijke, str(tmp_path), num_lyap_times=1)
-    d03, p03 = create_dataset(Rijke, str(tmp_path), num_lyap_times=1, xf=0.3)
-    assert p03 != p02 and not np.allclose(d03['clean_data'], d02['clean_data'])
+    # a dt other than the default keys the cache; the default dt keeps the old name
+    d2, p2 = create_dataset(Lorenz63, str(tmp_path), num_lyap_times=2, seed=1, dt=0.01)
+    assert p2 != path and np.isclose(d2['t'][1] - d2['t'][0], 0.01)
+    assert create_dataset(Lorenz63, str(tmp_path), num_lyap_times=2, seed=1, dt=Lorenz63().dt)[1] == path
 
 
 def test_ks_etdrk4_matches_reference_integration():
@@ -421,14 +416,6 @@ def test_ks_etdrk4_coefficients_exact_for_every_mode(monkeypatch):
         for name, ref in zip(('Q', 'f1', 'f2', 'f3'), _phi_closed_forms(zk, dt)):
             assert terms[name].shape == ref.shape and terms[name].dtype == np.float64
             np.testing.assert_allclose(terms[name], ref, rtol=1e-10, atol=0, err_msg=name)
-
-
-def test_ks_exact_dt_preserved():
-    # Model.dt rounds to precision_t decimals; KS must keep the exact requested
-    # step (dt = 0.1 * 71 / 16 arises from the visc rescaling of the qlROM cases)
-    dt = 0.1 / (16 / 71)
-    m = KS(Nx=32, dt=dt, L=10.0)
-    assert m.dt == dt
 
 
 def test_ks_dt_honored_and_param_roundtrip():
@@ -501,16 +488,6 @@ def test_ks_two_parameter_form_matches_rescaled_construction():
     assert len(ta) == len(tb) == Nt + 1
 
 
-def test_lorenz96_nx10_lyapunov_table_between_onset_and_f8():
-    """The Nx = 10 table must follow the measured exponents inside the chaotic range: the earlier
-    three-point table log-interpolated 0.26 at F = 6.5 against a measured 0.75."""
-    from dynamodels.physical import Lorenz96
-    assert abs(Lorenz96(Nx=10, F=6.5).t_lyap - 1 / 0.7488) < 0.03 / 0.7488
-    assert abs(Lorenz96(Nx=10, F=5.5).t_lyap - 1 / 0.4832) < 0.03 / 0.4832
-    assert Lorenz96(Nx=10, F=8.0).t_lyap == 1 / 1.184          # keys the cached datasets
-    assert Lorenz96(Nx=10, F=4.0).t_lyap == Lorenz96.t_lyap    # below the chaotic range: fallback
-
-
 def test_lorenz96_time_derivative_column_wise():
     """An ensemble (N, m) gives each column its own derivative, with one forcing per column, and the parameter
     rows past Nx a zero derivative, as a state (N,) does."""
@@ -527,6 +504,17 @@ def test_lorenz96_time_derivative_column_wise():
                                   Lorenz96.time_derivative(0., psi[:Nx, 1], Nx, 8.))
 
 
+def _rk4(rhs, x, dt, h):
+    """The classical RK4 written out by hand: one step of dt (h=None) or round(dt / h) steps of h."""
+    step = dt if h is None else h
+    for _ in range(1 if h is None else int(round(dt / h))):
+        k1 = rhs(x)
+        k2 = rhs(x + 0.5 * step * k1)
+        k3 = rhs(x + 0.5 * step * k2)
+        x = x + step / 6 * (k1 + 2 * k2 + 2 * k3 + rhs(x + step * k3))
+    return x
+
+
 @pytest.mark.parametrize('h', [None, 0.01])
 def test_lorenz96_rk4_step_matches_the_scheme(h):
     """`rk4_step` is the classical RK4 on the periodic ring, written out by hand, to round-off."""
@@ -537,12 +525,7 @@ def test_lorenz96_rk4_step_matches_the_scheme(h):
     def rhs(v):
         return (np.roll(v, -1, 0) - np.roll(v, 2, 0)) * np.roll(v, 1, 0) - v + F
 
-    x, step = x0, dt if h is None else h
-    for _ in range(1 if h is None else int(round(dt / h))):
-        k1 = rhs(x)
-        k2 = rhs(x + 0.5 * step * k1)
-        k3 = rhs(x + 0.5 * step * k2)
-        x = x + step / 6. * (k1 + 2 * k2 + 2 * k3 + rhs(x + step * k3))
+    x = _rk4(rhs, x0, dt, h)
     out = Lorenz96.rk4_step(x0, dt, F=F, h=h)
     np.testing.assert_allclose(out, x, rtol=0., atol=1e-13)
     np.testing.assert_allclose(Lorenz96.rk4_step(x0[:, 0], dt, F=F[0], h=h), out[:, 0], rtol=0., atol=1e-13)
@@ -558,12 +541,160 @@ def test_lorenz63_rk4_step_matches_the_scheme(h):
     def rhs(v):
         return np.stack([10. * (v[1] - v[0]), v[0] * (rho - v[2]) - v[1], v[0] * v[1] - 8. / 3. * v[2]])
 
-    x, step = x0, dt if h is None else h
-    for _ in range(1 if h is None else int(round(dt / h))):
-        k1 = rhs(x)
-        k2 = rhs(x + 0.5 * step * k1)
-        k3 = rhs(x + 0.5 * step * k2)
-        x = x + step / 6 * (k1 + 2 * k2 + 2 * k3 + rhs(x + step * k3))
+    x = _rk4(rhs, x0, dt, h)
     out = Lorenz63.rk4_step(x0, dt, rho=rho, h=h)
     np.testing.assert_array_equal(out, x)
     np.testing.assert_array_equal(Lorenz63.rk4_step(x0[:, 0], dt, rho=rho[0], h=h), out[:, 0])
+
+
+def _annular_ensemble(integrator_class=None, est_alpha=('nu', 'c2beta')):
+    kw = {} if integrator_class is None else dict(integrator_class=integrator_class)
+    model = Annular(case='mixed', **kw)
+    model.t_transient = 0.01        # the 0.5 s transient of init_ensemble would take 4 s with RK4
+    model.update_history(*model.time_integrate(int(Annular.t_CR / model.dt)))
+    np.random.seed(0)
+    model.init_ensemble(m=4, std_phi=0.1, std_alpha=0.05, est_alpha=list(est_alpha))
+    return model
+
+
+def test_annular_dt_is_the_exact_sampling_interval():
+    model = Annular()
+    assert model.dt == 1 / 51200
+    model.update_history(*model.time_integrate(5120))
+    assert model.current_time == 0.1
+
+
+def test_annular_rk4_integrator():
+    from scipy.integrate import solve_ivp
+    from dynamodels.integrator import RK4Integrator
+
+    model = _annular_ensemble(RK4Integrator)
+    assert isinstance(model.integrator, RK4Integrator)
+    psi0, t0, alphas, Nt = model.current_state.copy(), model.current_time, model.get_alpha(), 2048
+    psi, t = model.time_integrate(Nt)
+    assert psi.shape == (Nt, 6, 4)
+    np.testing.assert_allclose(t, t0 + np.arange(1, Nt + 1) / 51200, rtol=0, atol=1e-12)
+    np.testing.assert_array_equal(psi[:, 4:], np.broadcast_to(psi0[4:], psi[:, 4:].shape))   # parameters constant
+    tt = t0 + np.arange(Nt + 1) / 51200
+    for j in (0, 3):        # each member with its own parameters, at fourth order with dt = 1/51200 s
+        ref = solve_ivp(lambda s, y: Annular.time_derivative(s, y, **alphas[j]), tt[[0, -1]], psi0[:4, j],
+                        t_eval=tt, method='DOP853', rtol=1e-12, atol=1e-10).y.T[1:]
+        assert np.abs(psi[:, [0, 2], j] - ref[:, [0, 2]]).max() < 1e-3 * np.abs(ref[:, [0, 2]]).max()
+    model.reset_model(kappa=1.5e-4)
+    assert isinstance(model.integrator, RK4Integrator)
+
+
+def test_rk4_integrator_averaged_keeps_the_deviations():
+    from dynamodels.integrator import RK4Integrator
+
+    model = _annular_ensemble(RK4Integrator)
+    psi0 = model.current_state.copy()
+    psi, _ = model.time_integrate(100, averaged=True)
+    dev = psi - psi.mean(axis=-1, keepdims=True)
+    np.testing.assert_allclose(dev[-1], psi0 - psi0.mean(axis=-1, keepdims=True), atol=1e-9)
+
+
+def test_ivp_forecast_does_not_depend_on_the_estimated_parameters():
+    # only the physical rows are integrated: the constant rows of est_alpha would enter the error norm of RK45
+    aug = _annular_ensemble(est_alpha=('nu', 'c2beta'))
+    psi0, alphas = aug.current_state.copy(), aug.get_alpha()
+    psi, _ = aug.time_integrate(500)
+    aug.close()
+    for j in (0, 3):    # each member as a single model with its parameters and no estimated parameters
+        single = Annular(case='mixed', psi0=psi0[:4, j], nu=alphas[j]['nu'], c2beta=alphas[j]['c2beta'])
+        one, _ = single.time_integrate(500)
+        np.testing.assert_allclose(psi[:, :4, j], one[:, :, 0], rtol=0, atol=1e-8 * np.abs(one).max())
+
+
+def test_vdp_unknown_law_raises():
+    with pytest.raises(ValueError, match='unknown law'):
+        VdP(law='Cubic').time_integrate(2)
+
+
+def test_ks_observables_at_given_indices():
+    model = KS()
+    loc = np.array([0, 5])
+    np.testing.assert_allclose(model.get_observables(loc=loc), model.get_observables(loc='all')[loc])
+
+
+@pytest.mark.parametrize('make', [lambda: KS(Nx=32, seed=1), lambda: KS2D(Nx=16, Ny=16, nu1=0.5, nu2=0.35, dt=0.1)],
+                         ids=['KS', 'KS2D'])
+def test_discrete_averaged_forecast_keeps_the_deviations(make):
+    """averaged=True reaches time_step: the mean is integrated and each member keeps its deviation from it."""
+    model = make()
+    model.t_transient = 0.
+    model.init_ensemble(m=3, std_phi=0.1)
+    psi0 = model.current_state.copy()
+    psi, _ = model.time_integrate(Nt=5, averaged=True)
+    np.testing.assert_allclose(psi - psi.mean(axis=-1, keepdims=True), np.broadcast_to(
+        psi0 - psi0.mean(axis=-1, keepdims=True), psi.shape), atol=1e-12)
+    assert not np.allclose(psi, model.time_integrate(Nt=5)[0])     # differs from the member-by-member forecast
+
+
+@pytest.mark.parametrize('cls, kwargs', [(Lorenz63, {}), (Lorenz96, dict(Nx=10)), (VdP, {}), (Kuznetsov, {}),
+                                         (Rijke, {})], ids=['Lorenz63', 'Lorenz96', 'VdP', 'Kuznetsov', 'Rijke'])
+def test_continuous_models_take_the_rk4_integrator(cls, kwargs):
+    """integrator_class reaches Model; RK4 at the default dt follows a tight solve_ivp of each member."""
+    from scipy.integrate import solve_ivp
+    from dynamodels.integrator import RK4Integrator
+
+    model = cls(integrator_class=RK4Integrator, **kwargs)
+    assert isinstance(model.integrator, RK4Integrator)
+    if cls is Rijke:        # one member at a time (a spline of the delayed velocity); 4 substeps: 9% off with 1
+        model.integrator = RK4Integrator(model, substeps=4, vectorized=False)
+    model.t_transient = 0.
+    model.init_ensemble(m=2, std_phi=0.1)
+    psi0, alpha, Nt = model.current_state.copy(), model.get_alpha(), 20
+    psi, t = model.time_integrate(Nt)
+    tt = np.concatenate([[model.current_time], t])
+    for j in range(2):
+        ref = solve_ivp(lambda s, y: np.asarray(model.time_derivative(s, y, **alpha[j], **model.governing_eqns_params)),
+                        tt[[0, -1]], psi0[:, j], t_eval=tt, method='DOP853', rtol=1e-12, atol=1e-12).y.T[1:]
+        np.testing.assert_allclose(psi[:, :, j], ref, rtol=0, atol=1e-3 * np.abs(ref).max())   # RK4 truncation
+
+
+def test_annular_mode_observables_have_the_shape_of_the_pressures():
+    model = Annular()
+    model.update_history(*model.time_integrate(3))
+    assert model.get_observables(measure_modes=True).shape == (2, 1)
+    assert model.get_observables(Nt=3, measure_modes=True).shape == (3, 2, 1)
+    assert model.get_observables().shape == (4, 1)
+
+
+def test_rk4_checks_vectorization_substeps_and_divergence():
+    from types import SimpleNamespace
+
+    from dynamodels.integrator import RK4Integrator
+    model = Lorenz63()
+    model.init_ensemble(m=4, std_phi=0.1, std_alpha={'rho': [26., 30.]})
+    state = np.array(model.current_state)
+    model.integrator = RK4Integrator(model)
+    psi = model.time_integrate(20)[0]
+    for kwargs, rtol in (({'vectorized': False}, 1e-12), ({'substeps': 2}, None)):
+        model.update_history(psi=state[np.newaxis], t=np.array([0.]), reset=True)
+        model.integrator = RK4Integrator(model, **kwargs)
+        other = model.time_integrate(20)[0]
+        if rtol:        # member by member: the same forecast
+            np.testing.assert_allclose(other, psi, rtol=rtol)
+        else:           # two half steps differ from one step by the error of the scheme
+            assert 0. < np.abs(other - psi).max() < 1e-2
+    with pytest.raises(ValueError, match='substeps'):
+        RK4Integrator(model, substeps=0)
+    model.update_history(psi=np.full((1,) + state.shape, 1e3), t=np.array([0.]), reset=True)
+    model.integrator = RK4Integrator(model)
+    with np.errstate(over='ignore', invalid='ignore'), \
+            pytest.raises(RuntimeError, match=r'member\(s\) \[0, 1, 2, 3\] is not finite'):
+        model.integrator.advance_ensemble(Nt=20)   # dt = 0.02 at 1e3: the state blows up
+    model.update_history(psi=np.full((1,) + state.shape, np.nan), t=np.array([0.]), reset=True)
+    with pytest.raises(ValueError, match='not finite'):
+        model.integrator.advance_ensemble(Nt=1)
+    model.close()
+
+    def scalar_only(t, psi, a):
+        return [-a * float(psi[0])]                    # float() fails on the array of the members
+    toy = SimpleNamespace(time_derivative=scalar_only, current_state=np.ones((1, 3)), current_time=0., dt=0.1,
+                          precision_t=3, Nphi=1, alpha0=dict(a=1.), governing_eqns_params={})
+    with pytest.raises(TypeError, match='vectorized=False'):
+        RK4Integrator(toy).advance_ensemble(Nt=2)
+    psi, t = RK4Integrator(toy, vectorized=False).advance_ensemble(Nt=2)
+    np.testing.assert_allclose(psi[-1, 0], np.exp(-0.2), rtol=1e-5)

@@ -5,8 +5,6 @@
 
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib import cm as cm
-from matplotlib.colors import Normalize
 
 from ..integrator import DiscreteIntegrator
 from ..model import Model
@@ -199,7 +197,7 @@ class KS(Model):
         """
         if loc is None:
             loc = self.sensor_locations
-        elif loc.lower() == 'all':
+        elif isinstance(loc, str) and loc.lower() == 'all':
             loc = np.arange(self.Nx)
 
         if Nt == 1:
@@ -242,39 +240,10 @@ class KS(Model):
         assert u_hat.shape[0] == self.Nk, f'u_hat.shape[0] == {u_hat.shape[0]} != {self.Nk}'
 
 
-        # Dealias using 2/3 rule
-        cutoff = int(self.Nx * 2/3)
-        dealias = np.ones_like(self.k, dtype=bool)
-        dealias[cutoff:-cutoff] = False
-
-        # Apply filter to input
-        u_hat_filtered = u_hat.copy()
-        u_hat_filtered[~dealias] = 0.0
-
-        # Option A-----
-        # Square in thw physical space and transform back
-        u = KS.fourier_to_physical(u_hat_filtered)
-        u2_hat = KS.physical_to_fourier(u**2)
-
-        N_hat =  - 0.5 * self.first_derivative_x(u2_hat)
-        #-----  Option A
-
-
-        # # Option B-----(numerically equivalenrt. A is faster.)
-        # # Transform to physical space
-        # u = KS.fourier_to_physical(u_hat_filtered)
-
-        # # Compute derivative explicitly
-        # # u_x = np.real(ifft(1j * self.k * u_hat_filtered))
-        # u_x = KS.fourier_to_physical(self.first_derivative_x(u_hat_filtered) )
-        # nonlinear = -u * u_x
-
-        # # Transform back to Fourier space and apply filter
-        # N_hat = KS.physical_to_fourier(nonlinear)
-        # #-----  Option B
-
-        N_hat[~dealias] = 0.0
-
+        # No dealiasing: a 2/3 rule would zero the modes |k| >= Nx/3 and change every trajectory (and the cached
+        # datasets of romda). An earlier filter here sliced an empty range, so it never zeroed a mode.
+        u = KS.fourier_to_physical(u_hat)       # square in physical space, then differentiate in Fourier space
+        N_hat = - 0.5 * self.first_derivative_x(KS.physical_to_fourier(u ** 2))
         return N_hat
 
     @property
@@ -288,7 +257,6 @@ class KS(Model):
     @property
     def ETDRK4_f_terms(self):
         return self._ETDRK4_f_terms
-
 
 
     @ETDRK4_f_terms.setter
@@ -324,7 +292,6 @@ class KS(Model):
         )
 
 
-
     @staticmethod
     def ETDRK4_step(u_hat, nonlinear_operator, E, E2, Q, f1, f2, f3):
         """
@@ -351,8 +318,6 @@ class KS(Model):
         N4 = nonlinear_operator(c)
 
         return E * u_hat + f1 * N1 + 2 * f2 * (N2 + N3) + f3 * N4
-
-
 
 
     def time_step(self, Nt=10, averaged=False, alpha=None):
@@ -385,7 +350,7 @@ class KS(Model):
         t = np.round(self.current_time + np.arange(Nt + 1) * self.dt, self.precision_t)
 
 
-        if averaged and self.ensemble:
+        if averaged and u0_hat.shape[1] > 1:
             u0_hat_mean = np.mean(u0_hat, axis=1, keepdims=True)
             psi_deviation = u0_hat - u0_hat_mean
 
@@ -409,7 +374,6 @@ class KS(Model):
         return psi, t
 
 
-
     def get_energy(self, Nt=0, u=None):
         """
         Compute the L2 energy of the solution: E = (1/L) * integral(u^2)dx
@@ -430,7 +394,6 @@ class KS(Model):
         assert u.shape[1] == self.Nx
 
         return np.mean(u**2, axis=1)
-
 
 
     def get_enstrophy(self, Nt=0, u_hat=None):
@@ -477,7 +440,6 @@ class KS(Model):
         else:
             ax = 0
         return np.fft.rfft(u, axis=ax)
-
 
 
     def visualize_spatiotemporal_hist(self, y_hist=None, t=None, nrows=None, averaged=False, **kwargs):
@@ -550,133 +512,6 @@ class KS(Model):
             ax.set(ylabel="$x$", yticks=ticks, yticklabels=tick_labels)
 
 
-    @staticmethod
-    def plot_temporal_E(model, Nt=0, max_lines=10):
-
-        energy = model.get_energy(Nt=Nt)
-        enstrophy = model.get_enstrophy(Nt=Nt)
-
-        max_lines = min(model.m, max_lines)
-        plot_m = np.arange(max_lines)
-
-
-        c_energy = plt.get_cmap('tab20b', max_lines)
-        c_enstrophy = plt.get_cmap('tab20b', max_lines)
-
-
-        _, axs = plt.subplots(ncols=1, nrows=2)
-        for ax, E, ttl, cmap in zip(axs, [energy, enstrophy], ['Energy', 'Enstrophy'], [c_energy, c_enstrophy]):
-            for mi in plot_m:
-                ax.plot(model.hist_t, E[:, mi], c=cmap(mi / max_lines))
-
-            sm = plt.cm.ScalarMappable(cmap=cmap, norm=Normalize(vmin=0, vmax=max_lines-1))
-            sm.set_array([])
-            cbar = plt.colorbar(sm, ax=ax,
-                                orientation='vertical', ticks=plot_m)
-            cbar.ax.set_yticklabels([str(t) for t in plot_m])
-            ax.set_ylabel(ttl)
-            cbar.set_label('Member index', fontsize=12)
-
-        axs[-1].set_xlabel("t")
-
-
 # dynamodels 0.6.0 cached the bound method under its unmangled name, '__nonlinear_operator', which pickle looks up
 # with getattr when it loads a KS pickled after a forecast: the alias makes those pickles loadable
 setattr(KS, '__nonlinear_operator', KS._nonlinear_operator)
-
-
-# %%
-
-
-if __name__ == "__main__":
-
-    nu = .08
-    dt = 0.25
-    Nt = int(100 / dt)
-    Nx = 256
-    # L = 36
-
-    import time
-
-    t1 = time.time()
-
-    for seed in [0]:
-
-
-        model = KS( Nx=Nx,
-                    dt=dt,
-                    nu=nu,
-                    seed=seed,
-                    initial_amplitude=1.)
-
-        # model.init_ensemble(std_psi=0.1,
-        #                             m=10)
-
-
-        print(f"Domain size: L = {model.L  }")
-        print(f"Grid points: N = {model.Nx}")
-        print(f"Time step: dt = {model.dt:.6f}")
-        print(f"Viscosity: nu = {model.nu:.6f}")
-
-        print(len(model.k))
-
-        print(f"Domain size: L = {model.L  }")
-        print(f"Grid points: N = {model.Nx}")
-        print(f"Time step: dt = {model.dt:.6f}")
-        print(f"Viscosity: nu = {model.nu:.6f}")
-
-
-
-        solution, times = model.time_integrate(Nt=Nt)
-        model.update_history(psi=solution, t=times)
-
-        KS.visualize_spatiotemporal_hist(model)
-        KS.plot_temporal_E(model=model)
-
-
-
-    print('time =', time.time()-t1)
-    plt.show()
-
-
-
-
-    Nt_transient = int(10 / dt)
-    for T in [25, 1000]:
-
-        model = KS( Nx=Nx,
-                    dt=dt,
-                    seed=2,
-                    initial_amplitude=1.,
-                    L=48*np.pi)
-
-        Nt = int(T / model.dt)
-
-        # remove transient
-        solution, times = model.time_integrate(Nt=Nt_transient)
-        model.update_history(psi=solution[[-1]], t=times[[0]], reset=True)
-
-        comp_time = []
-        n_runs = 10
-        for _ in range(n_runs):
-            t1 = time.time()
-            solution, times = model.time_integrate(Nt=Nt)
-            t2 = time.time()
-            comp_time.append(t2 - t1)
-
-        print(f'Computation time for T={T} over {n_runs} runs: \n ')
-        print(f'\t Mean: {np.mean(comp_time):.4f} s')
-        print(f'\t Std: {np.std(comp_time):.4f} s')
-        print(f'\t Min: {np.min(comp_time):.4f} s')
-        print(f'\t Max: {np.max(comp_time):.4f} s')
-
-
-        model.update_history(psi=solution, t=times)
-
-        KS.visualize_spatiotemporal_hist(model)
-        KS.plot_temporal_E(model=model)
-
-    plt.show()
-
-
-# %%
