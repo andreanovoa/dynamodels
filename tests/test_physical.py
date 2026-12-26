@@ -566,6 +566,7 @@ def test_annular_dt_is_the_exact_sampling_interval():
 
 def test_annular_rk4_integrator():
     from scipy.integrate import solve_ivp
+
     from dynamodels.integrator import RK4Integrator
 
     model = _annular_ensemble(RK4Integrator)
@@ -636,6 +637,7 @@ def test_discrete_averaged_forecast_keeps_the_deviations(make):
 def test_continuous_models_take_the_rk4_integrator(cls, kwargs):
     """integrator_class reaches Model; RK4 at the default dt follows a tight solve_ivp of each member."""
     from scipy.integrate import solve_ivp
+
     from dynamodels.integrator import RK4Integrator
 
     model = cls(integrator_class=RK4Integrator, **kwargs)
